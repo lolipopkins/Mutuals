@@ -1,0 +1,80 @@
+"""Builds realistic Instagram exports (2026 shapes) plus a ground-truth file."""
+import json, random, sys, zipfile, os, io
+out = sys.argv[1]; os.makedirs(out, exist_ok=True)
+random.seed(7)
+W = ['luna','max','art','horror','ink','pixel','sk8','nova','the','real','its','mr','ms','dark','void','neon','film','photo','daily','dev','ghost','moth','rust','echo','sol','kai','zoe','ivy','ash','sam']
+def name(i):
+    a, b = random.choice(W), random.choice(W)
+    sep = random.choice(['', '.', '_', '__'])
+    return (f"{a}{sep}{b}{random.choice(['', str(i), '_' + str(i % 97), '.' + str(i)])}")[:30].strip('.')
+def uniq(n, taken):
+    s = set()
+    i = 0
+    while len(s) < n:
+        i += 1
+        u = name(i)
+        if u not in taken and u not in s and not u.endswith('.'): s.add(u)
+    return list(s)
+NOW = 1796342400  # 2026-12-01
+def ts(maxage_days=1500): return NOW - random.randint(0, maxage_days * 86400)
+def followers_json(us):  # bare array, username in value
+    return [{"title": "", "media_list_data": [], "string_list_data": [{"href": f"https://www.instagram.com/{u}", "value": u, "timestamp": t}]} for u, t in us]
+def following_json(us):  # wrapper, username in title, /_u/ href, no value
+    return {"relationships_following": [{"title": u, "string_list_data": [{"href": f"https://www.instagram.com/_u/{u}", "timestamp": t}]} for u, t in us]}
+def old_following_json(us):  # pre-2026 shape
+    return {"relationships_following": [{"title": "", "media_list_data": [], "string_list_data": [{"href": f"https://www.instagram.com/{u}", "value": u, "timestamp": t}]} for u, t in us]}
+def label_values(us, key):
+    return {key: [{"timestamp": t, "media": [], "label_values": [{"label": "URL", "value": f"https://www.instagram.com/{u}", "href": f"https://www.instagram.com/{u}"}, {"label": "Username", "value": u}]} for u, t in us]}
+def html(us, title):
+    rows = ''.join(f'<div class="pam _3-95 _2ph- _a6-g uiBoxWhite noborder"><div class="_a6-p"><div><div><a target="_blank" href="https://www.instagram.com/{u}">{u}</a></div><div>Aug 01, 2026 3:06 pm</div></div></div></div>' for u, t in us)
+    return f'<html><head><title>{title}</title></head><body><a href="https://www.instagram.com/accounts/login">x</a><main>{rows}</main></body></html>'
+def build(n_mutual, n_notback, n_fans, tag, split=0, shape='new', fmt='json', extra=True, big_noise=False):
+    taken = set()
+    mutual = uniq(n_mutual, taken); taken |= set(mutual)
+    notback = uniq(n_notback, taken); taken |= set(notback)
+    fans = uniq(n_fans, taken); taken |= set(fans)
+    following = [(u, ts()) for u in mutual + notback]; random.shuffle(following)
+    followers = [(u, ts()) for u in mutual + fans]; random.shuffle(followers)
+    pending = [(u, ts(60)) for u in uniq(3, taken)]
+    unf = [(u, ts(30)) for u in uniq(4, taken | {p[0] for p in pending})]
+    base = f"instagram-testuser-2026-12-01-abc123/connections/followers_and_following/" if tag != 'flat' else "connections/followers_and_following/"
+    files = {}
+    if fmt == 'json':
+        if split:
+            for i in range(0, len(followers), split): files[f"{base}followers_{i // split + 1}.json"] = json.dumps(followers_json(followers[i:i + split]))
+        else: files[f"{base}followers_1.json"] = json.dumps(followers_json(followers))
+        files[f"{base}following.json"] = json.dumps((following_json if shape == 'new' else old_following_json)(following))
+        if extra:
+            files[f"{base}pending_follow_requests.json"] = json.dumps(label_values(pending, "relationships_follow_requests_sent"))
+            files[f"{base}recently_unfollowed_profiles.json"] = json.dumps({"relationships_unfollowed_users": [{"title": u, "string_list_data": [{"href": f"https://www.instagram.com/_u/{u}", "timestamp": t}]} for u, t in unf]})
+            files[f"{base}following_hashtags.json"] = json.dumps({"relationships_following_hashtags": [{"title": "", "string_list_data": [{"href": "https://www.instagram.com/explore/tags/horrorart", "value": "horrorart", "timestamp": NOW}]}]})
+            files[f"{base}close_friends.json"] = json.dumps({"relationships_close_friends": [{"title": "", "string_list_data": [{"href": "https://www.instagram.com/someone_close", "value": "someone_close", "timestamp": NOW}]}]})
+            files[f"{base}blocked_profiles.json"] = json.dumps({"relationships_blocked_users": [{"title": "blocked_guy", "string_list_data": [{"href": "https://www.instagram.com/blocked_guy", "timestamp": NOW}]}]})
+    else:
+        files[f"{base}followers_1.html"] = html(followers, 'Followers'); files[f"{base}following.html"] = html(following, 'Following')
+    files[base.replace('connections/followers_and_following/', '') + "personal_information/personal_information/personal_information.json"] = json.dumps({"profile_user": [{"string_map_data": {"Username": {"value": "testuser"}}}]})
+    if big_noise: files["media/posts/202601/huge.bin"] = os.urandom(3_000_000)
+    with zipfile.ZipFile(f"{out}/{tag}.zip", 'w', zipfile.ZIP_DEFLATED) as z:
+        for k, v in files.items(): z.writestr(k, v)
+    truth = dict(followers=sorted(u for u, _ in followers), following=sorted(u for u, _ in following), mutual=sorted(mutual), notback=sorted(notback), fans=sorted(fans), pending=sorted(u for u, _ in pending), unfollowed=sorted(u for u, _ in unf),
+                 times={u: t for u, t in following}, ftimes={u: t for u, t in followers})
+    json.dump(truth, open(f"{out}/{tag}.truth.json", 'w'))
+    return files, truth, base
+files, truth, base = build(640, 137, 212, 'typical', big_noise=True)
+# loose files for the "picked the two JSON files" path
+open(f"{out}/followers_1.json", 'w').write(files[base + 'followers_1.json']); open(f"{out}/following.json", 'w').write(files[base + 'following.json'])
+build(21000, 9000, 14000, 'large', split=10000)
+build(300, 60, 90, 'oldshape', shape='old', extra=False)
+build(300, 60, 90, 'htmlfmt', fmt='html')
+# second export for the same account: some changes vs 'typical'
+t = truth
+followers = [(u, t['ftimes'][u]) for u in t['followers']][5:] + [(f"new.follower_{i}", NOW + 3600 * (1 + i)) for i in range(7)]
+following = [(u, t['times'][u]) for u in t['following'] if u not in t['notback'][:10]] + [("brand.new_follow", NOW + 3600 * 5)]
+b = "instagram-testuser-2026-12-12-def456/connections/followers_and_following/"
+with zipfile.ZipFile(f"{out}/second.zip", 'w', zipfile.ZIP_DEFLATED) as z:
+    z.writestr(b + 'followers_1.json', json.dumps(followers_json(followers))); z.writestr(b + 'following.json', json.dumps(following_json(following)))
+json.dump(dict(lost=sorted(t['followers'][:5]), gained=sorted(f"new.follower_{i}" for i in range(7)), unfollowed=sorted(t['notback'][:10]), followed=["brand.new_follow"]), open(f"{out}/second.truth.json", 'w'))
+# broken inputs
+with zipfile.ZipFile(f"{out}/nolists.zip", 'w') as z: z.writestr("instagram-x/media/posts/a.json", "{}")
+open(f"{out}/notazip.zip", 'wb').write(b'hello this is not a zip')
+print('made', os.listdir(out))

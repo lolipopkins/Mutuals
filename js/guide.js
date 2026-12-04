@@ -1,0 +1,122 @@
+// All built-in help text lives here so it is easy to keep accurate.
+export const EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
+
+export const REQUEST_STEPS = [
+  'Open Instagram and go to your profile.',
+  'Tap the menu (three lines, top right), then <b>Accounts Center</b>.',
+  'Tap <b>Your information and permissions</b>, then <b>Export your information</b>.',
+  'Tap <b>Create export</b>, choose your Instagram profile, then <b>Export to device</b>.',
+  'Tap <b>Customize information</b>. Clear everything, then tick only <b>Followers and following</b>.',
+  'Set <b>Date range</b> to <b>All time</b>. Anything shorter leaves people out.',
+  'Set <b>Format</b> to <b>JSON</b>.',
+  'Tap <b>Start export</b>.',
+];
+
+export const DOWNLOAD_STEPS = [
+  'Wait for Instagram\'s email saying your export is ready. For these two lists it usually takes a few minutes.',
+  'Go back to <b>Export your information</b> in Instagram and tap <b>Download</b>.',
+  'Instagram asks for your password. You are typing it into Instagram, never into Mutuals.',
+  'If your iPhone asks where to put the file, choose <b>Save to Files</b>. It lands in the <b>Downloads</b> folder.',
+];
+
+export const INSTALL_STEPS = [
+  'Open this page in <b>Safari</b>.',
+  'Tap the <b>Share</b> button (the square with an arrow).',
+  'Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.',
+  'Open <b>Mutuals</b> from your Home Screen and continue there.',
+];
+
+const ol = items => `<ol class="steps">${items.map(s => `<li>${s}</li>`).join('')}</ol>`;
+
+export const TOPICS = [
+  {
+    id: 'export', title: 'Get your lists from Instagram',
+    blurb: 'Request, download and import your export',
+    html: () => `
+      <p>Instagram does not let apps read your followers directly. It does let you download your own lists, and Mutuals reads that download on your phone.</p>
+      <h3>Request the export</h3>${ol(REQUEST_STEPS)}
+      <p><a class="btn btn-quiet" href="${EXPORT_URL}" target="_blank" rel="noopener">Open Instagram's export page</a></p>
+      <p class="fine">Menu names can differ slightly between Instagram versions.</p>
+      <h3>Download it</h3>${ol(DOWNLOAD_STEPS)}
+      <h3>Import it</h3>
+      <ol class="steps"><li>In Mutuals, tap <b>Import export</b>.</li><li>Pick the ZIP from <b>Files</b>, usually in <b>Downloads</b>. You don't need to unzip it.</li><li>Check that the totals match your Instagram profile, then tap <b>Looks right</b>.</li></ol>
+      <button class="btn btn-primary" data-act="import">Import export</button>`,
+  },
+  {
+    id: 'review', title: 'Review who doesn\'t follow back',
+    blurb: 'The fastest way through the list',
+    html: () => `
+      <p>The <b>Review</b> tab shows one account at a time, so you never lose your place.</p>
+      <ol class="steps">
+        <li>Tap <b>Open in Instagram</b>. The profile opens in the Instagram app.</li>
+        <li>Decide there. To unfollow, tap <b>Following</b>, then <b>Unfollow</b>.</li>
+        <li>Come back to Mutuals. It asks whether you unfollowed, then moves to the next account.</li>
+      </ol>
+      <p>Not ready to decide? Tap <b>Skip</b> and the account goes to the back of the queue. Want to keep following someone? Tap <b>Keep</b> and they leave the queue for good.</p>
+      <p>You can also swipe the card: right to keep, left to skip. <b>Undo</b> reverses your last choice.</p>
+      <p class="fine">Mutuals cannot press Unfollow for you. Instagram offers no official way for an app to follow or unfollow, and tools that do it anyway put accounts at risk.</p>`,
+  },
+  {
+    id: 'keep', title: 'Keep accounts you follow on purpose',
+    blurb: 'Creators, brands, friends who never follow back',
+    html: () => `
+      <p>Some accounts will never follow you back and that's fine. Mark them <b>Keep</b> and they stop showing up in Review and in the "to review" count.</p>
+      <ol class="steps">
+        <li>In <b>People</b>, swipe a row to the right, or open the account and tap <b>Keep following</b>.</li>
+        <li>Optionally add a label: Friend, Creator, Business or Celebrity.</li>
+        <li>Find them again any time under <b>People</b>, <b>Not following back</b>, <b>Kept</b>.</li>
+      </ol>
+      <p class="fine">Instagram's export contains usernames and dates only. It does not say which accounts are verified, businesses or creators, so Mutuals cannot sort them for you automatically.</p>`,
+  },
+  {
+    id: 'refresh', title: 'Refresh your data',
+    blurb: 'Instagram does not send live updates',
+    html: () => `
+      <p>Your lists are a snapshot from the day Instagram made the export. To update them, request a new export and import it.</p>
+      <ol class="steps">
+        <li>Request a new export in Instagram, the same way as the first time.</li>
+        <li>Download the ZIP when Instagram emails you.</li>
+        <li>Tap <b>Import export</b> and pick the new ZIP.</li>
+      </ol>
+      <p>Your kept accounts and labels stay. Accounts you marked as unfollowed are checked against the new export and confirmed.</p>
+      <button class="btn btn-primary" data-act="import">Import export</button>`,
+  },
+  {
+    id: 'history', title: 'See who unfollowed you',
+    blurb: 'Needs two imports to compare',
+    html: () => `
+      <p>An export only lists who follows you <i>now</i>. To see who left, Mutuals compares two exports made at different times.</p>
+      <ol class="steps">
+        <li>Import an export today.</li>
+        <li>Import a newer one later, for example in a week.</li>
+        <li>Open <b>Activity</b> to see who you gained and lost in between.</li>
+      </ol>
+      <p class="fine">If someone changes their username, they appear once as lost and once as gained. Deleted or deactivated accounts also show as lost.</p>`,
+  },
+  {
+    id: 'limits', title: 'What Mutuals can\'t do, and why',
+    blurb: 'Limits set by Instagram',
+    html: () => `
+      <ul class="plain">
+        <li><b>No live connection.</b> Instagram's official API only works for professional accounts and has no way to list followers or following. The personal-account API was shut down in December 2024.</li>
+        <li><b>No follow or unfollow button.</b> There is no official way for an app to do either. Mutuals opens the profile so you can do it in Instagram in two taps.</li>
+        <li><b>No photos, names, bios or verified badges.</b> The export contains usernames and dates only. Open the profile to see the rest.</li>
+        <li><b>No automatic celebrity or business filter.</b> The export doesn't say what kind of account someone is. Use Keep and labels instead.</li>
+        <li><b>No bulk unfollowing.</b> Mass actions are what get accounts restricted. One at a time, by you, is safe.</li>
+      </ul>
+      <p class="fine">Apps that promise these features ask for your Instagram password or session. Instagram warns against them and may restrict accounts that use them.</p>`,
+  },
+  {
+    id: 'privacy', title: 'Your privacy',
+    blurb: 'Where your data goes: nowhere',
+    html: () => `
+      <ul class="plain">
+        <li>Mutuals never asks for your Instagram password and never logs in to Instagram.</li>
+        <li>Your export is read on this device. It is not uploaded, and the app makes no network requests except to load its own files.</li>
+        <li>Your lists, kept accounts and history are stored in this app on this phone only.</li>
+        <li><b>Erase all data</b> under More removes everything at once.</li>
+        <li>There are no accounts, ads, analytics or trackers.</li>
+      </ul>
+      <p class="fine">Deleting Mutuals from your Home Screen also deletes its data. Use Back up under More if you want to keep your kept accounts and history.</p>`,
+  },
+];
