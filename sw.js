@@ -1,5 +1,5 @@
 // Offline shell. Only this app's own files are ever fetched or cached.
-const VERSION = 'mutuals-v1';
+const VERSION = 'mutuals-v2';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/theme.js', 'js/app.js', 'js/parse.js', 'js/zip.js', 'js/store.js', 'js/guide.js',
@@ -7,7 +7,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

@@ -1,7 +1,7 @@
 import { store } from './store.js';
 import { listZip, readEntry } from './zip.js';
 import { parseExport, isWanted } from './parse.js';
-import { TOPICS, REQUEST_STEPS, DOWNLOAD_STEPS, INSTALL_STEPS, EXPORT_URL } from './guide.js';
+import { TOPICS, REQUEST_STEPS, DOWNLOAD_STEPS, INSTALL_STEPS, EXPORT_URL, REMEMBER, FIND_TEXT, STEPS_TEXT } from './guide.js';
 
 /* ---------- small helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -209,7 +209,8 @@ function openProgrammatic(u) {
   else window.open(webUrl(u), '_blank', 'noopener');
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { if (S.awaiting) S.awaiting.left = true; return; }
+  if (document.visibilityState === 'hidden') { if (S.awaiting) S.awaiting.left = true; if (S.exportAway) S.exportAway = 'left'; return; }
+  if (S.exportAway === 'left') { S.exportAway = null; exportSheet(true); return; }
   if (S.awaiting && S.awaiting.left) {
     const { u } = S.awaiting;
     S.awaiting = null;
@@ -240,6 +241,20 @@ function askOutcome(u) {
       <button class="btn" data-act="sheet-close">No</button>
     </div>`);
   }
+}
+
+/* ---------- leaving for Instagram's export page ---------- */
+function exportSheet(back) {
+  const open = `<a class="btn${back ? '' : ' btn-primary'}" href="${EXPORT_URL}" target="_blank" rel="noopener" data-act="export-open">${back ? 'Open Instagram again' : 'Open Instagram'}</a>`;
+  const done = `<button class="btn${back ? ' btn-primary' : ''}" data-act="guide-done" data-step="requested">${back ? 'Yes, I\'ve requested it' : 'I\'ve already requested it'}</button>`;
+  openSheet(`<div class="result">
+    <h2>${back ? 'Did you start the export?' : 'Three settings to remember'}</h2>
+    <p>${back ? 'Check that you picked these three. If not, go back and create a new export.' : 'Instagram will cover this screen. These are the only choices that matter:'}</p>
+    <ol class="remember">${REMEMBER.map(([where, pick]) => `<li><span>${esc(where)}</span><b>${esc(pick)}</b></li>`).join('')}</ol>
+    <p class="fine">${back ? 'Instagram emails you when the file is ready, usually within a few minutes.' : 'To reach them, tap <b>Create export</b>, then <b>Export to device</b>. You can switch back to Mutuals at any time and this list will still be here.'}</p>
+    ${back ? done + open : open + done}
+    <button class="btn btn-quiet" data-act="copy-steps">Copy all the steps</button>
+  </div>`);
 }
 
 /* ---------- actions on accounts ---------- */
@@ -369,10 +384,12 @@ function setupSteps() {
   });
   steps.push({
     id: 'requested', title: 'Ask Instagram for your lists',
-    body: `<p>Instagram lets you download your own followers and following lists. It takes about a minute to request.</p>${stepList(REQUEST_STEPS)}
-      <a class="btn btn-primary" href="${EXPORT_URL}" target="_blank" rel="noopener">Open Instagram's export page</a>
+    body: `<p>Instagram lets you download your own followers and following lists. Requesting takes about a minute.</p>
+      <p>Instagram opens on top of this screen, so the button shows you the three settings to remember before it sends you there.</p>
+      <button class="btn btn-primary" data-act="export-go">Open Instagram's export page</button>
+      ${stepList(REQUEST_STEPS)}
       <button class="btn" data-act="guide-done" data-step="requested">I've requested it</button>
-      <p class="fine">Menu names can differ slightly between Instagram versions.</p>`,
+      <p class="fine">Button not landing on the right page? ${FIND_TEXT} Menu names can differ slightly between Instagram versions.</p>`,
   }, {
     id: 'downloaded', title: 'Download the ZIP file',
     body: `${stepList(DOWNLOAD_STEPS)}<button class="btn" data-act="guide-done" data-step="downloaded">I've downloaded it</button>`,
@@ -660,7 +677,7 @@ function viewMore() {
     ${isMobile ? `<h2 class="group-title">Open profiles in</h2>
     <div class="group pad-in">${seg('open', s.open, [['app', 'Instagram app'], ['web', 'Browser']])}</div>` : ''}
     <p class="fine pad">${I.lock} ${store.persistent ? 'Everything is stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
-    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.0.</p>`;
+    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.1.</p>`;
 }
 
 /* ---------- profile sheet ---------- */
@@ -935,7 +952,16 @@ const A = {
   'install-help': () => openSheet(`<article class="topic"><h2>Add Mutuals to your Home Screen</h2>
     <p>Installed, it opens full screen like any app and iOS keeps its data. Do this before importing: the Home Screen app and Safari don't share data.</p>${stepList(INSTALL_STEPS)}</article>`),
   'guide-open': el => { S.guide.open = el.dataset.step; save('guide'); render(); },
-  'guide-done': el => { S.guide[el.dataset.step] = true; S.guide.open = null; save('guide'); haptic(); render(); },
+  'guide-done': el => {
+    S.guide[el.dataset.step] = true; S.guide.open = null; save('guide'); haptic(); closeSheet(); render();
+    if (el.dataset.step === 'requested') toast('Instagram emails you when the file is ready. Then download it and import it here.', { ms: 5000 });
+  },
+  'export-go': () => exportSheet(false),
+  'export-open': () => { S.exportAway = true; },
+  'copy-steps': async () => {
+    try { await navigator.clipboard.writeText(STEPS_TEXT); toast('Steps copied. Paste them into Notes to keep them handy.'); }
+    catch { toast('Copy isn\'t available here.'); }
+  },
   'hint-done': () => { S.guide.listTip = true; save('guide'); render(); },
   'tip-done': () => { S.guide.reviewTip = true; save('guide'); closeSheet(); },
   list: el => showList(el.dataset.seg),
@@ -1106,7 +1132,17 @@ async function start() {
   render(true);
   if (S.snap) store.askPersist();
   if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-    try { await navigator.serviceWorker.register('sw.js'); } catch {}
+    try {
+      const had = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!had || reloaded) return;
+        reloaded = true;
+        if (!S.pendingImport && !$('#sheet-root').innerHTML) location.reload();
+        else toast('Mutuals was updated. Close and reopen it to get the new version.', { ms: 6000 });
+      });
+      await navigator.serviceWorker.register('sw.js');
+    } catch {}
   }
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);

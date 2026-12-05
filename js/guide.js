@@ -1,16 +1,38 @@
 // All built-in help text lives here so it is easy to keep accurate.
 export const EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
 
+// The three choices that matter. Shown large right before Instagram covers the screen.
+export const REMEMBER = [
+  ['Customize information', 'Only "Followers and following"'],
+  ['Date range', 'All time'],
+  ['Format', 'JSON'],
+];
+
+// What to tap once Instagram's export page is open.
 export const REQUEST_STEPS = [
-  'Open Instagram and go to your profile.',
-  'Tap the menu (three lines, top right), then <b>Accounts Center</b>.',
-  'Tap <b>Your information and permissions</b>, then <b>Export your information</b>.',
   'Tap <b>Create export</b>, choose your Instagram profile, then <b>Export to device</b>.',
   'Tap <b>Customize information</b>. Clear everything, then tick only <b>Followers and following</b>.',
   'Set <b>Date range</b> to <b>All time</b>. Anything shorter leaves people out.',
   'Set <b>Format</b> to <b>JSON</b>.',
   'Tap <b>Start export</b>.',
 ];
+
+// Getting to the export page by hand, if the button doesn't land there.
+export const FIND_TEXT = 'In Instagram: your profile, the menu (three lines), <b>Accounts Center</b>, <b>Your information and permissions</b>, then <b>Export your information</b>.';
+
+export const STEPS_TEXT = [
+  'Instagram export for Mutuals',
+  '',
+  'Where: Instagram profile > menu > Accounts Center > Your information and permissions > Export your information',
+  '',
+  '1. Create export > choose your profile > Export to device',
+  '2. Customize information: clear everything, tick only "Followers and following"',
+  '3. Date range: All time',
+  '4. Format: JSON',
+  '5. Start export',
+  '',
+  'Instagram emails you when it is ready. Download the ZIP, save it to Files, then import it in Mutuals.',
+].join('\n');
 
 export const DOWNLOAD_STEPS = [
   'Wait for Instagram\'s email saying your export is ready. For these two lists it usually takes a few minutes.',
@@ -34,9 +56,11 @@ export const TOPICS = [
     blurb: 'Request, download and import your export',
     html: () => `
       <p>Instagram does not let apps read your followers directly. It does let you download your own lists, and Mutuals reads that download on your phone.</p>
-      <h3>Request the export</h3>${ol(REQUEST_STEPS)}
-      <p><a class="btn btn-quiet" href="${EXPORT_URL}" target="_blank" rel="noopener">Open Instagram's export page</a></p>
-      <p class="fine">Menu names can differ slightly between Instagram versions.</p>
+      <h3>Request the export</h3>
+      <p>The button opens Instagram's export page and shows the three settings to remember first, because Instagram covers this screen.</p>
+      <button class="btn btn-primary" data-act="export-go">Open Instagram's export page</button>
+      ${ol(REQUEST_STEPS)}
+      <p class="fine">Button not landing on the right page? ${FIND_TEXT} Menu names can differ slightly between Instagram versions.</p>
       <h3>Download it</h3>${ol(DOWNLOAD_STEPS)}
       <h3>Import it</h3>
       <ol class="steps"><li>In Mutuals, tap <b>Import export</b>.</li><li>Pick the ZIP from <b>Files</b>, usually in <b>Downloads</b>. You don't need to unzip it.</li><li>Check that the totals match your Instagram profile, then tap <b>Looks right</b>.</li></ol>
@@ -79,7 +103,8 @@ export const TOPICS = [
         <li>Tap <b>Import export</b> and pick the new ZIP.</li>
       </ol>
       <p>Your kept accounts and labels stay. Accounts you marked as unfollowed are checked against the new export and confirmed.</p>
-      <button class="btn btn-primary" data-act="import">Import export</button>`,
+      <button class="btn btn-primary" data-act="export-go">Request a new export</button>
+      <button class="btn" data-act="import">Import export</button>`,
   },
   {
     id: 'history', title: 'See who unfollowed you',
