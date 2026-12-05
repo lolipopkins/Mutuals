@@ -37,6 +37,8 @@ const I = {
   activity: svg('<path d="M3 17l5-6 4 3 4-7 5 6"/>'),
   more: svg('<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'),
   chev: svg('<path d="M9 6l6 6-6 6"/>', 'class="chev"'),
+  fwd: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  back: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
@@ -53,7 +55,7 @@ const I = {
 const S = {
   tab: 'home', snap: null, P: new Map(), L: null, pending: [],
   tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' },
-  settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, listTip: false, open: null },
+  settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
   history: [], changes: [],
   pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null },
   undo: [], awaiting: null, confirmU: null, pendingImport: null, vennSeen: false,
@@ -620,6 +622,27 @@ function viewReview() {
       <button class="btn btn-primary" data-act="topic" data-id="refresh">How to refresh</button>
       ${S.undo.length ? `<button class="btn btn-quiet" data-act="undo">Undo last choice</button>` : ''}</div>`;
   }
+  if (!S.guide.swipeTip) {
+    const ex = { u: 'instagram', out: true, in: false, to: 0, ti: 0 };
+    return `${head}${bar}
+    <div class="deck">
+      <div class="card ghost" aria-hidden="true"></div>
+      <article class="card swipeable practice demo" data-u="instagram" data-practice="1">
+        <span class="stamp stamp-keep">Keep</span><span class="stamp stamp-skip">Skip</span>
+        <p class="practice-tag">Practice card</p>
+        ${avatar(ex, 'xl')}
+        <h2 class="card-name">@instagram</h2>
+        <p class="card-meta">Try it on this example. Nothing is saved.</p>
+        <div class="swipe-hint" aria-hidden="true"><span>${I.back}Swipe left to skip</span><span>Swipe right to keep${I.fwd}</span></div>
+      </article>
+    </div>
+    <div class="deck-actions">
+      <button class="round" data-act="practice" data-dir="skip">${I.skip}<span>Skip</span></button>
+      <p class="practice-note">Swipe the card, or tap <b>Skip</b> or <b>Keep</b>. The buttons sit on the side you swipe to.</p>
+      <button class="round" data-act="practice" data-dir="keep">${I.keep}<span>Keep</span></button>
+    </div>
+    <p class="foot-link"><button class="link" data-act="practice" data-dir="none">Skip the practice</button></p>`;
+  }
   const p = q[0], confirming = S.confirmU === p.u;
   return `${head}${bar}
     <div class="deck">
@@ -639,15 +662,21 @@ function viewReview() {
         <button class="btn btn-primary" data-act="mark" data-u="${esc(p.u)}" data-type="unfollowed">Yes, I unfollowed</button>
       </div>`
     : `<div class="deck-actions">
-        <button class="round" data-act="keep" data-u="${esc(p.u)}">${I.keep}<span>Keep</span></button>
-        <a class="btn btn-primary btn-open" ${openAttrs(p.u)}>${I.out}Open in Instagram</a>
         <button class="round" data-act="skip" data-u="${esc(p.u)}">${I.skip}<span>Skip</span></button>
+        <a class="btn btn-primary btn-open" ${openAttrs(p.u)}>${I.out}Open in Instagram</a>
+        <button class="round" data-act="keep" data-u="${esc(p.u)}">${I.keep}<span>Keep</span></button>
       </div>`}
     <div class="deck-foot">
       <button class="link" data-act="undo" ${S.undo.length ? '' : 'disabled'}>${I.undo}Undo</button>
       <button class="link" data-act="order">${I.sort}${{ oldest: 'Oldest follows first', newest: 'Newest follows first', plain: 'Personal-looking first' }[S.queue.order] || 'Oldest follows first'}</button>
     </div>
     <p class="foot-link"><button class="link" data-act="topic" data-id="review">How review works</button></p>`;
+}
+
+function donePractice(dir) {
+  S.guide.swipeTip = true; save('guide'); haptic(); render();
+  if (dir === 'keep') toast('That was a keep: it stays off your review list. Real accounts start now.', { ms: 4200 });
+  else if (dir === 'skip') toast('That was a skip: it comes back later. Real accounts start now.', { ms: 4200 });
 }
 
 /* ---------- Activity ---------- */
@@ -703,7 +732,7 @@ function viewMore() {
     ${isMobile ? `<h2 class="group-title">Open profiles in</h2>
     <div class="group pad-in">${seg('open', s.open, [['app', 'Instagram app'], ['web', 'Browser']])}</div>` : ''}
     <p class="fine pad">${I.lock} ${store.persistent ? 'Everything is stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
-    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.2.</p>`;
+    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.3.</p>`;
 }
 
 /* ---------- profile sheet ---------- */
@@ -941,7 +970,7 @@ function go(tab) {
   if (tab === 'review' && S.L && !S.guide.reviewTip && toReview().length) {
     openSheet(`<article class="topic"><h2>How review works</h2>
       <p>One account at a time, so you never lose your place.</p>
-      ${stepList(['Tap <b>Open in Instagram</b> and decide there. To unfollow, tap <b>Following</b>, then <b>Unfollow</b>.', 'Come back to Mutuals. It asks what you did and moves on.', 'Tap <b>Keep</b> for accounts you follow on purpose, or <b>Skip</b> to decide later.'])}
+      ${stepList(['Tap <b>Open in Instagram</b> and decide there. To unfollow, tap <b>Following</b>, then <b>Unfollow</b>.', 'Come back to Mutuals. It asks what you did and moves on.', 'Swipe right or tap <b>Keep</b> for accounts you follow on purpose. Swipe left or tap <b>Skip</b> to decide later.'])}
       <button class="btn btn-primary" data-act="tip-done">Got it</button></article>`);
   }
 }
@@ -991,6 +1020,7 @@ const A = {
   },
   'hint-done': () => { S.guide.listTip = true; save('guide'); render(); },
   'tip-done': () => { S.guide.reviewTip = true; save('guide'); closeSheet(); },
+  practice: el => donePractice(el.dataset.dir),
   list: el => showList(el.dataset.seg),
   ratio: () => {
     const L = S.L;
@@ -1064,7 +1094,7 @@ const A = {
   erase: async () => {
     await store.clear();
     Object.assign(S, { snap: null, tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' }, history: [], changes: [], undo: [], confirmU: null,
-      settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, listTip: false, open: null },
+      settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
       pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null } });
     applyTheme(); build(); closeSheet(); S.tab = 'home'; render(true);
     toast('All data erased.');
@@ -1104,6 +1134,7 @@ view.addEventListener('pointerdown', e => {
   if (e.button || e.target.closest('a,button:not(.row-main)')) return;
   const el = e.target.closest('.row-main, .card.swipeable');
   if (!el) return;
+  el.classList.remove('demo');
   sw = { el, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId, card: el.classList.contains('card') };
 });
 view.addEventListener('pointermove', e => {
@@ -1142,6 +1173,7 @@ function endSwipe(e, cancelled) {
   else { s.el.parentElement.classList.remove('armed'); }
   if (cancelled || !far) return;
   haptic();
+  if (s.card && s.el.dataset.practice) { donePractice(s.dx > 0 ? 'keep' : 'skip'); return; }
   if (s.card) {
     if (s.dx > 0) { setKeep(u, true); toast(`Keeping @${u}`, { action: 'Undo', onAction: () => { undo(); render(); } }); }
     else skip(u);

@@ -40,6 +40,16 @@ try:
     # ---- review flow ----
     pg.click('.next .btn'); pg.wait_for_selector('.topic'); check('review: first visit explains how it works', 'How review works' in pg.inner_text('.sheet'))
     pg.click('[data-act=tip-done]'); pg.wait_for_timeout(350)
+    # first card is a practice card that teaches the swipe and saves nothing
+    check('practice: example card shown first', card(pg)=='instagram' and 'Practice card' in pg.inner_text('.card.practice') and 'Swipe right to keep' in pg.inner_text('.card.practice'))
+    order=pg.eval_on_selector_all('.deck-actions .round span','e=>e.map(x=>x.textContent)'); check('practice: Skip button left, Keep button right', order==['Skip','Keep'], order)
+    pg.evaluate(SWIPE,['.card.swipeable',40]); pg.wait_for_timeout(150); check('practice: short swipe stays on practice', card(pg)=='instagram')
+    pg.evaluate(SWIPE,['.card.swipeable',160]); pg.wait_for_timeout(250)
+    check('practice: swiping right explains keep and saves nothing', 'That was a keep' in pg.inner_text('#toast-root') and badge(pg)==n and card(pg)!='instagram', pg.inner_text('#toast-root'))
+    idb=pg.evaluate("new Promise(r=>{const q=indexedDB.open('mutuals');q.onsuccess=()=>{const g=q.result.transaction('kv').objectStore('kv').get('tags');g.onsuccess=()=>r(JSON.stringify(g.result||{}))}})")
+    check('practice: @instagram not stored as kept', 'instagram' not in idb, idb)
+    order=pg.eval_on_selector_all('.deck-actions > *','e=>e.map(x=>x.dataset.act)'); check('review: buttons follow swipe direction (skip, open, keep)', order==['skip','open','keep'], order)
+    geo=pg.evaluate("(()=>{const k=document.querySelector('.deck-actions [data-act=keep]').getBoundingClientRect(),s=document.querySelector('.deck-actions [data-act=skip]').getBoundingClientRect();return k.left>s.right})()"); check('review: Keep is on the right of Skip', geo)
     q0=card(pg); oldest=min(t['notback'], key=lambda u:(t['times'][u],u)); check('review: starts with oldest follow', q0==oldest, (q0,oldest))
     pg.click('.deck-actions [data-act=keep]'); pg.wait_for_timeout(120); q1=card(pg)
     check('review: keep advances and lowers count', q1!=q0 and badge(pg)==n-1, badge(pg))
@@ -107,7 +117,10 @@ try:
             imp(pg,'typical.zip'); pg.wait_for_timeout(700)
             for tname in ['home','people','review','activity','more']:
                 tab(pg,tname)
-                if tname=='review' and pg.locator('[data-act=tip-done]').count(): pg.click('[data-act=tip-done]'); pg.wait_for_timeout(350)
+                if tname=='review' and pg.locator('[data-act=tip-done]').count():
+                    pg.click('[data-act=tip-done]'); pg.wait_for_timeout(350); pg.screenshot(path=f'{SHOTS}/{nm}-{"dark" if dark else "light"}-practice.png')
+                    if overflow(pg): bad.append('practice')
+                    pg.click('[data-act=practice][data-dir=none]'); pg.wait_for_timeout(150)
                 pg.wait_for_timeout(250)
                 if overflow(pg): bad.append(tname)
                 pg.screenshot(path=f'{SHOTS}/{nm}-{"dark" if dark else "light"}-{tname}.png')

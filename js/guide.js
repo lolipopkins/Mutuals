@@ -77,7 +77,7 @@ export const TOPICS = [
         <li>Come back to Mutuals. It asks whether you unfollowed, then moves to the next account.</li>
       </ol>
       <p>Not ready to decide? Tap <b>Skip</b> and the account goes to the back of the queue. Want to keep following someone? Tap <b>Keep</b> and they leave the queue for good.</p>
-      <p>You can also swipe the card: right to keep, left to skip. <b>Undo</b> reverses your last choice.</p>
+      <p>You can also swipe the card: right to keep, left to skip. The buttons sit on the same sides. <b>Undo</b> reverses your last choice.</p>
       <p class="fine">Mutuals cannot press Unfollow for you. Instagram offers no official way for an app to follow or unfollow, and tools that do it anyway put accounts at risk.</p>`,
   },
   {

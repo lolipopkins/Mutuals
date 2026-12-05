@@ -32,7 +32,7 @@ try:
     pg.click('[data-act=type][data-type=creator]'); pg.wait_for_timeout(100); pg.click('[data-act=type][data-type=none]'); pg.wait_for_timeout(120)
     check('filter: No hint shows only accounts without a guess', sorted(collect(pg))==sorted(u for u,v in kinds.items() if v=='none'))
     pg.click('[data-act=seg][data-seg=followers]'); pg.wait_for_timeout(150); check('filter: clears when the list changes', pg.locator('.chip-type.on').count()==0 and pg.locator('.chip-type').count()>=2)
-    tab(pg,'review'); pg.click('[data-act=tip-done]'); pg.wait_for_timeout(350)
+    tab(pg,'review'); pg.click('[data-act=tip-done]'); pg.wait_for_timeout(350); pg.click('[data-act=practice][data-dir=none]'); pg.wait_for_timeout(150)
     pg.click('[data-act=order]'); pg.click('[data-act=order]'); pg.wait_for_timeout(150)
     check('review: order button offers personal-looking first', 'Personal-looking first' in pg.inner_text('.deck-foot'))
     first=pg.get_attribute('.card:not(.ghost)','data-u'); check('review: first card has no guess', kinds[first]=='none', (first,kinds[first]))
