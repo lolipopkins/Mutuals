@@ -25,7 +25,7 @@ The same steps are built into the app, on the first screen and under More, Guide
 - **No live connection.** The official Instagram API serves professional accounts only and has no endpoint that lists followers or following. The personal-account Basic Display API was shut down on 4 December 2024.
 - **No follow or unfollow from an app.** Mutuals opens the profile in Instagram; you tap the button there. It then asks what you did and records that as a mark until your next import confirms it.
 - **No photos, display names, bios or verified badges.** The export contains usernames and dates only.
-- **No automatic celebrity or business detection.** Use Keep and labels.
+- **No confirmed account type and no mutual-follower counts.** Mutuals guesses business, creator or fan page from words in the username and marks every guess with a question mark. It never looks accounts up online.
 
 Tools that offer these features do it with your password or session cookie, which Instagram warns against.
 
@@ -40,6 +40,7 @@ No build step, no dependencies, no backend.
 | `js/parse.js` | Reads the export's JSON and HTML shapes |
 | `js/zip.js` | Reads only the needed entries from the ZIP, including ZIP64 |
 | `js/store.js` | IndexedDB storage on the device |
+| `js/guess.js` | Account-type guess from the username alone |
 | `js/guide.js` | Built-in help text |
 | `sw.js`, `manifest.webmanifest` | Offline use and Home Screen install |
 
@@ -56,6 +57,7 @@ python3 tests/make_data.py tests/data
 python3 tests/t2_accuracy.py
 python3 tests/t3_flows.py
 python3 tests/t4_edges.py
+python3 tests/t5_guess.py
 ```
 
 They were not run on a physical iPhone or in WebKit. Opening the Instagram app from a link, haptics and the Files picker behave as iOS decides; if the app link doesn't open Instagram, switch **Open profiles in** to Browser under More.

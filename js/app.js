@@ -1,6 +1,7 @@
 import { store } from './store.js';
 import { listZip, readEntry } from './zip.js';
 import { parseExport, isWanted } from './parse.js';
+import { guessType } from './guess.js';
 import { TOPICS, REQUEST_STEPS, DOWNLOAD_STEPS, INSTALL_STEPS, EXPORT_URL, REMEMBER, FIND_TEXT, STEPS_TEXT } from './guide.js';
 
 /* ---------- small helpers ---------- */
@@ -54,7 +55,7 @@ const S = {
   tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' },
   settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, listTip: false, open: null },
   history: [], changes: [],
-  pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null },
+  pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null },
   undo: [], awaiting: null, confirmU: null, pendingImport: null, vennSeen: false,
 };
 const KEYS = ['snap', 'tags', 'marks', 'queue', 'settings', 'guide', 'history', 'changes'];
@@ -92,12 +93,19 @@ const isKept = u => !!(S.tags[u] && S.tags[u].keep);
 const markOf = u => (S.marks[u] ? S.marks[u].type : null);
 const relOf = p => (p.out && p.in ? 'both' : p.out ? 'out' : p.in ? 'in' : 'none');
 const REL_TEXT = { both: 'You follow each other', out: 'Doesn\'t follow you back', in: 'You don\'t follow back', none: 'Not in your current lists' };
+const TYPE_NAME = { business: 'Business', creator: 'Creator', fan: 'Fan page' };
+const TYPE_LOOKS = { business: 'a business or brand', creator: 'a creator or artist', fan: 'a fan or theme page' };
+// A guess from the username only. Cached on the person so big lists stay fast.
+const typeOf = p => { if (p.g === undefined) p.g = guessType(p.u); return p.g; };
+const typeKey = p => { const g = typeOf(p); return g ? g.type : 'none'; };
 const toReview = () => (S.L ? S.L.notback.filter(p => !isKept(p.u) && !markOf(p.u)) : []);
 
 function queueList() {
   const list = toReview();
   const dir = S.queue.order === 'newest' ? -1 : 1;
-  list.sort((a, b) => ((a.to || Infinity * dir) - (b.to || Infinity * dir)) * dir || (a.u < b.u ? -1 : 1));
+  const plain = S.queue.order === 'plain';
+  list.sort((a, b) => (plain ? (typeOf(a) ? 1 : 0) - (typeOf(b) ? 1 : 0) : 0)
+    || ((a.to || Infinity * dir) - (b.to || Infinity * dir)) * dir || (a.u < b.u ? -1 : 1));
   const sk = new Map(S.queue.skipped.map((u, i) => [u, i]));
   const head = list.filter(p => !sk.has(p.u));
   const tail = list.filter(p => sk.has(p.u)).sort((a, b) => sk.get(a.u) - sk.get(b.u));
@@ -483,7 +491,7 @@ function segItems(seg) {
   if (seg === 'pending') return S.pending;
   return S.L ? S.L[seg] : [];
 }
-function currentItems() {
+function currentItems(opts = {}) {
   const pv = S.pv;
   let items = pv.custom ? pv.custom.users.map(person) : segItems(pv.seg).slice();
   if (!pv.custom && pv.seg === 'notback') {
@@ -491,8 +499,11 @@ function currentItems() {
     else if (pv.filter === 'kept') items = items.filter(p => isKept(p.u));
     else if (pv.filter === 'marked') items = items.filter(p => markOf(p.u));
   }
-  const q = pv.q.trim().toLowerCase().replace(/^@/, '');
-  if (q) items = items.filter(p => p.u.includes(q));
+  if (!opts.beforeType) {
+    if (pv.type) items = items.filter(p => typeKey(p) === pv.type);
+    const q = pv.q.trim().toLowerCase().replace(/^@/, '');
+    if (q) items = items.filter(p => p.u.includes(q));
+  } else return items;
   const key = p => (pv.custom ? Math.max(p.to, p.ti) : (pv.seg === 'fans' || pv.seg === 'followers') ? p.ti : pv.seg === 'mutual' ? Math.max(p.to, p.ti) : p.to);
   if (pv.sort === 'az') items.sort((a, b) => (a.u < b.u ? -1 : a.u > b.u ? 1 : 0));
   else if (!(pv.custom && pv.custom.keepOrder && pv.sort === 'newest')) {
@@ -511,8 +522,10 @@ function rowMeta(p) {
 }
 function rowHTML(p, i) {
   const kept = isKept(p.u), mark = markOf(p.u);
+  const g = typeOf(p);
   const tag = mark ? `<span class="tag tag-mark">${mark === 'unfollowed' ? 'Marked unfollowed' : 'Marked followed'}</span>`
-    : kept ? `<span class="tag">${esc((S.tags[p.u].label) || 'Kept')}</span>` : '';
+    : kept ? `<span class="tag">${esc((S.tags[p.u].label) || 'Kept')}</span>`
+    : g ? `<span class="tag tag-guess" title="Guess from the username">${TYPE_NAME[g.type]}?</span>` : '';
   return `<div class="row" style="transform:translateY(${i * ROW}px)" data-u="${esc(p.u)}">
     <div class="row-under"><span class="ru-l">${kept ? 'Remove keep' : 'Keep'}</span><span class="ru-r">Open</span></div>
     <div class="row-main${p.out ? ' can-keep' : ''}" data-act="profile" data-u="${esc(p.u)}" role="button" tabindex="0">
@@ -536,15 +549,27 @@ function paintList(force) {
   el.innerHTML = h;
 }
 function filterChips() {
-  if (S.pv.custom || S.pv.seg !== 'notback' || !S.L) return '';
-  const nb = S.L.notback;
-  const c = { review: nb.filter(p => !isKept(p.u) && !markOf(p.u)).length, kept: nb.filter(p => isKept(p.u)).length, marked: nb.filter(p => markOf(p.u)).length, all: nb.length };
-  const names = { review: 'To review', kept: 'Kept', marked: 'Marked', all: 'All' };
-  return Object.keys(names).map(k => `<button class="chip${S.pv.filter === k ? ' on' : ''}" data-act="filter" data-filter="${k}">${names[k]} <i>${fmt(c[k])}</i></button>`).join('');
+  if (!S.L) return '';
+  const pv = S.pv;
+  let status = '';
+  if (!pv.custom && pv.seg === 'notback') {
+    const nb = S.L.notback;
+    const c = { review: nb.filter(p => !isKept(p.u) && !markOf(p.u)).length, kept: nb.filter(p => isKept(p.u)).length, marked: nb.filter(p => markOf(p.u)).length, all: nb.length };
+    const names = { review: 'To review', kept: 'Kept', marked: 'Marked', all: 'All' };
+    status = Object.keys(names).map(k => `<button class="chip${pv.filter === k ? ' on' : ''}" data-act="filter" data-filter="${k}">${names[k]} <i>${fmt(c[k])}</i></button>`).join('');
+  }
+  // Account-type guesses, counted over the list as currently filtered by status.
+  const n = { business: 0, creator: 0, fan: 0, none: 0 };
+  for (const p of currentItems({ beforeType: true })) n[typeKey(p)]++;
+  const tn = { none: 'No hint', creator: 'Creator?', business: 'Business?', fan: 'Fan page?' };
+  const types = (n.business + n.creator + n.fan) ? Object.keys(tn).filter(k => n[k] || pv.type === k)
+    .map(k => `<button class="chip chip-type${pv.type === k ? ' on' : ''}" data-act="type" data-type="${k}">${tn[k]} <i>${fmt(n[k])}</i></button>`).join('') : '';
+  return status + (status && types ? '<span class="chip-sep" aria-hidden="true"></span>' : '') + types;
 }
 function emptyState() {
   const pv = S.pv;
   if (pv.q.trim()) return `<div class="empty"><h2>No usernames match "${esc(pv.q.trim())}"</h2><p>Search looks at usernames only. Names and bios aren't in Instagram's export.</p></div>`;
+  if (pv.type) return `<div class="empty"><h2>No accounts with that guess here</h2><p>Tap the highlighted chip again to clear it.</p></div>`;
   if (pv.custom) return `<div class="empty"><h2>Nobody here</h2><p>${esc(pv.custom.empty || 'This list is empty.')}</p></div>`;
   if (pv.seg === 'notback') {
     if (pv.filter === 'review') return `<div class="empty"><h2>Nothing left to review</h2><p>Everyone you follow either follows you back, is kept, or is marked as unfollowed.</p></div>`;
@@ -605,6 +630,7 @@ function viewReview() {
         <h2 class="card-name">@${esc(p.u)}</h2>
         ${confirming ? `<p class="card-q">Did you unfollow this account?</p>`
         : `<p class="card-meta">${p.to ? `You followed ${esc(dateSec(p.to))}` : 'Follow date not in export'}</p><p class="card-meta rel-text-out">Doesn't follow you back</p>
+           ${typeOf(p) ? `<p class="card-guess">Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from the word "${esc(typeOf(p).word)}" in the username</small></p>` : ''}
            <button class="link" data-act="profile" data-u="${esc(p.u)}">Details</button>`}
       </article>
     </div>
@@ -619,7 +645,7 @@ function viewReview() {
       </div>`}
     <div class="deck-foot">
       <button class="link" data-act="undo" ${S.undo.length ? '' : 'disabled'}>${I.undo}Undo</button>
-      <button class="link" data-act="order">${I.sort}${S.queue.order === 'oldest' ? 'Oldest follows first' : 'Newest follows first'}</button>
+      <button class="link" data-act="order">${I.sort}${{ oldest: 'Oldest follows first', newest: 'Newest follows first', plain: 'Personal-looking first' }[S.queue.order] || 'Oldest follows first'}</button>
     </div>
     <p class="foot-link"><button class="link" data-act="topic" data-id="review">How review works</button></p>`;
 }
@@ -677,7 +703,7 @@ function viewMore() {
     ${isMobile ? `<h2 class="group-title">Open profiles in</h2>
     <div class="group pad-in">${seg('open', s.open, [['app', 'Instagram app'], ['web', 'Browser']])}</div>` : ''}
     <p class="fine pad">${I.lock} ${store.persistent ? 'Everything is stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
-    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.1.</p>`;
+    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.2.</p>`;
 }
 
 /* ---------- profile sheet ---------- */
@@ -698,8 +724,9 @@ function profileSheet(u) {
     ${kept ? `<div class="labels" role="radiogroup" aria-label="Label">${LABELS.map(l => `<button class="chip${S.tags[u].label === l ? ' on' : ''}" data-act="label" data-u="${esc(u)}" data-label="${l}">${l}</button>`).join('')}</div>` : ''}
     ${rel === 'out' && !kept ? `<button class="btn btn-quiet" data-act="mark" data-u="${esc(u)}" data-type="${mark ? '' : 'unfollowed'}">${mark ? 'Remove the unfollowed mark' : 'I\'ve unfollowed this account'}</button>` : ''}
     ${rel === 'in' ? `<button class="btn btn-quiet" data-act="mark" data-u="${esc(u)}" data-type="${mark ? '' : 'followed'}">${mark ? 'Remove the followed mark' : 'I\'ve followed this account back'}</button>` : ''}
-    <div class="facts">${facts}${S.snap ? fact('Source', `Export of ${esc(dateMs(S.snap.at))}`) : ''}</div>
-    <div class="unavail">${I.info}<p><b>Photo, name, bio and verified badge aren't available.</b> Instagram's export has usernames and dates only, and there is no official way for an app to load the rest. Open the profile to see them.</p></div>
+    <div class="facts">${facts}${fact('Account type', S.tags[u] && S.tags[u].label ? `${esc(S.tags[u].label)}, your label`
+      : typeOf(p) ? `Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from "${esc(typeOf(p).word)}" in the username</small>` : `No hint in the username<small>Often a personal account</small>`)}${S.snap ? fact('Source', `Export of ${esc(dateMs(S.snap.at))}`) : ''}</div>
+    <div class="unavail">${I.info}<p><b>Photo, name, bio, verified badge and mutual followers aren't available.</b> Instagram's export has usernames and dates only. Mutuals never looks accounts up online, so the account type is a guess from the username and can be wrong. Open the profile to see the rest.</p></div>
     <button class="btn btn-quiet" data-act="copy" data-u="${esc(u)}">Copy username</button>
   </div>`;
 }
@@ -837,7 +864,7 @@ async function commitImport() {
   const nb = new Set(S.L.notback.map(p => p.u));
   S.queue.skipped = S.queue.skipped.filter(u => nb.has(u));
   S.guide.requested = S.guide.downloaded = true;
-  S.pv = { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null };
+  S.pv = { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null };
   S.vennSeen = false;
   await save('snap', 'history', 'changes', 'marks', 'queue', 'guide');
   store.askPersist();
@@ -919,7 +946,7 @@ function go(tab) {
   }
 }
 function showList(seg, custom) {
-  S.pv = { ...S.pv, seg: seg || S.pv.seg, q: '', custom: custom || null };
+  S.pv = { ...S.pv, seg: seg || S.pv.seg, q: '', custom: custom || null, type: null };
   if (seg === 'notback') S.pv.filter = 'review';
   closeSheet();
   S.tab = 'people';
@@ -985,8 +1012,9 @@ const A = {
     const titles = { gained: 'Started following you', lost: 'Stopped following you', followed: 'You started following', unfollowed: 'You stopped following' };
     if (c) showList(null, { title: titles[el.dataset.key], users: c[el.dataset.key] });
   },
-  'custom-clear': () => { S.pv.custom = null; render(true); },
-  seg: el => { S.pv.seg = el.dataset.seg; haptic(); render(true); },
+  'custom-clear': () => { S.pv.custom = null; S.pv.type = null; render(true); },
+  seg: el => { S.pv.seg = el.dataset.seg; S.pv.type = null; haptic(); render(true); },
+  type: el => { S.pv.type = S.pv.type === el.dataset.type ? null : el.dataset.type; $('#view').scrollTop = 0; refreshList(); },
   filter: el => { S.pv.filter = el.dataset.filter; $('#view').scrollTop = 0; refreshList(); },
   sort: () => {
     const keys = Object.keys(SORTS);
@@ -994,7 +1022,7 @@ const A = {
     $('#sort-label').textContent = SORTS[S.pv.sort];
     refreshList();
   },
-  kept: () => { S.pv = { ...S.pv, seg: 'notback', filter: 'kept', q: '', custom: null }; S.tab = 'people'; render(true); },
+  kept: () => { S.pv = { ...S.pv, seg: 'notback', filter: 'kept', q: '', custom: null, type: null }; S.tab = 'people'; render(true); },
   profile: el => { openSheet(profileSheet(el.dataset.u)); },
   open: el => { haptic(); beginOpen(el.dataset.u); },
   keep: el => {
@@ -1016,7 +1044,10 @@ const A = {
   skip: el => { skip(el.dataset.u); haptic(); render(); },
   'confirm-no': () => { S.confirmU = null; render(); },
   undo: () => { if (undo()) { S.confirmU = null; haptic(); render(); } },
-  order: () => { S.queue.order = S.queue.order === 'oldest' ? 'newest' : 'oldest'; S.queue.skipped = []; save('queue'); render(); },
+  order: () => {
+    const o = ['oldest', 'newest', 'plain'];
+    S.queue.order = o[(o.indexOf(S.queue.order) + 1) % o.length]; S.queue.skipped = []; save('queue'); render();
+  },
   copy: async el => {
     try { await navigator.clipboard.writeText(el.dataset.u); toast('Username copied'); }
     catch { toast('Copy isn\'t available here. Press and hold the username instead.'); }
@@ -1034,7 +1065,7 @@ const A = {
     await store.clear();
     Object.assign(S, { snap: null, tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' }, history: [], changes: [], undo: [], confirmU: null,
       settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, listTip: false, open: null },
-      pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null } });
+      pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null } });
     applyTheme(); build(); closeSheet(); S.tab = 'home'; render(true);
     toast('All data erased.');
   },

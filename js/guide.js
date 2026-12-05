@@ -90,7 +90,10 @@ export const TOPICS = [
         <li>Optionally add a label: Friend, Creator, Business or Celebrity.</li>
         <li>Find them again any time under <b>People</b>, <b>Not following back</b>, <b>Kept</b>.</li>
       </ol>
-      <p class="fine">Instagram's export contains usernames and dates only. It does not say which accounts are verified, businesses or creators, so Mutuals cannot sort them for you automatically.</p>`,
+      <h3>Account type guesses</h3>
+      <p>Rows marked <b>Business?</b>, <b>Creator?</b> or <b>Fan page?</b> are guesses from words in the username, such as "shop", "art" or "daily". Use the chips above the list to show only one kind, or <b>No hint</b> for the accounts that look personal.</p>
+      <p>In Review, tap the order button until it says <b>Personal-looking first</b> to see those accounts before the rest.</p>
+      <p class="fine">A guess can be wrong, which is why it ends in a question mark. Instagram's export contains usernames and dates only, and Mutuals never looks accounts up online. A label you set yourself always replaces the guess.</p>`,
   },
   {
     id: 'refresh', title: 'Refresh your data',
@@ -126,7 +129,8 @@ export const TOPICS = [
         <li><b>No live connection.</b> Instagram's official API only works for professional accounts and has no way to list followers or following. The personal-account API was shut down in December 2024.</li>
         <li><b>No follow or unfollow button.</b> There is no official way for an app to do either. Mutuals opens the profile so you can do it in Instagram in two taps.</li>
         <li><b>No photos, names, bios or verified badges.</b> The export contains usernames and dates only. Open the profile to see the rest.</li>
-        <li><b>No automatic celebrity or business filter.</b> The export doesn't say what kind of account someone is. Use Keep and labels instead.</li>
+        <li><b>No confirmed account type.</b> The export doesn't say whether an account is personal, a business or a creator. Mutuals guesses from the username and marks the guess with a question mark.</li>
+        <li><b>No mutual-follower counts.</b> Other people's follower lists aren't in any official API, and reading them means logging in as you from a script. Instagram shows the count on each profile when you open it.</li>
         <li><b>No bulk unfollowing.</b> Mass actions are what get accounts restricted. One at a time, by you, is safe.</li>
       </ul>
       <p class="fine">Apps that promise these features ask for your Instagram password or session. Instagram warns against them and may restrict accounts that use them.</p>`,

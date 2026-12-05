@@ -207,6 +207,13 @@ button.cell:active { background: var(--fill); }
 .meta { font-size: 13.5px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tag { flex: none; font-size: 12px; font-weight: 650; padding: 4px 8px; border-radius: 8px; background: var(--you-soft); color: var(--you); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-mark { background: var(--fill2); color: var(--ink2); }
+/* a guess is drawn as an outline so it never reads as a fact */
+.tag-guess { background: none; color: var(--ink2); border: 1px dashed var(--ink3); padding: 3px 7px; }
+.chip-type { border-style: dashed; }
+.chip-type.on { border-style: solid; }
+.chip-sep { flex: none; width: 1px; height: 20px; align-self: center; background: var(--line); }
+.card-guess { margin-top: 8px; font-size: 15px; font-weight: 600; display: grid; }
+.card-guess small, .fact small { display: block; font-size: 12.5px; font-weight: 400; color: var(--ink2); }
 .pill { flex: none; height: 34px; padding: 0 15px; border-radius: 17px; background: var(--fill2); font-size: 15px; font-weight: 650; display: inline-flex; align-items: center; }
 .pill:active { opacity: .6; }
 
