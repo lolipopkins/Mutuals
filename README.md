@@ -9,7 +9,9 @@ It reads the official **Export your information** download from Instagram on you
 - mutuals, full followers and following lists, pending follow requests
 - changes between imports (gained and lost followers, your own follows and unfollows)
 
-It never asks for your Instagram password, never logs in to Instagram, and makes no network requests except to load its own files.
+It never asks for your Instagram password and never logs in to Instagram. By default it makes no network requests except to load its own files.
+
+Optional: **Profile photos** (off by default, under More) asks [unavatar.io](https://unavatar.io) for one public photo per username, up to its free limit of 25 a day, and keeps loaded photos on the device.
 
 ## Using it
 
@@ -41,6 +43,7 @@ No build step, no dependencies, no backend.
 | `js/zip.js` | Reads only the needed entries from the ZIP, including ZIP64 |
 | `js/store.js` | IndexedDB storage on the device |
 | `js/guess.js` | Account-type guess from the username alone |
+| `js/photos.js` | Optional profile photos via unavatar.io, off by default |
 | `js/guide.js` | Built-in help text |
 | `sw.js`, `manifest.webmanifest` | Offline use and Home Screen install |
 
@@ -58,6 +61,7 @@ python3 tests/t2_accuracy.py
 python3 tests/t3_flows.py
 python3 tests/t4_edges.py
 python3 tests/t5_guess.py
+python3 tests/t6_photos.py
 ```
 
 They were not run on a physical iPhone or in WebKit. Opening the Instagram app from a link, haptics and the Files picker behave as iOS decides; if the app link doesn't open Instagram, switch **Open profiles in** to Browser under More.

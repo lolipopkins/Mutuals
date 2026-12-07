@@ -222,6 +222,9 @@ button.cell:active { background: var(--fill); }
 .av.rel-out { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--you); }
 .av.rel-both { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--both); }
 .av.rel-in { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--them); }
+.av { position: relative; }
+.av .pf { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: var(--surface2); }
+.inline-link { color: var(--you); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .av.lg { width: 64px; height: 64px; font-size: 26px; }
 .av.xl { width: 92px; height: 92px; font-size: 38px; box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--ink3); }
 .av.xl.rel-out { box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--you); }

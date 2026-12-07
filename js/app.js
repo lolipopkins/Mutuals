@@ -2,6 +2,7 @@ import { store } from './store.js';
 import { listZip, readEntry } from './zip.js';
 import { parseExport, isWanted } from './parse.js';
 import { guessType } from './guess.js';
+import { Photos } from './photos.js';
 import { TOPICS, REQUEST_STEPS, DOWNLOAD_STEPS, INSTALL_STEPS, EXPORT_URL, REMEMBER, FIND_TEXT, STEPS_TEXT } from './guide.js';
 
 /* ---------- small helpers ---------- */
@@ -55,7 +56,7 @@ const I = {
 const S = {
   tab: 'home', snap: null, P: new Map(), L: null, pending: [],
   tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' },
-  settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
+  settings: { theme: 'auto', open: 'app', photos: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
   history: [], changes: [],
   pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null },
   undo: [], awaiting: null, confirmU: null, pendingImport: null, vennSeen: false,
@@ -297,7 +298,28 @@ function undo() {
 /* ---------- shared bits of UI ---------- */
 function avatar(p, size = '') {
   const ch = (p.u.match(/[a-z0-9]/) || ['?'])[0].toUpperCase();
-  return `<span class="av rel-${relOf(p)} ${size}" aria-hidden="true">${esc(ch)}</span>`;
+  const src = Photos.get(p.u);
+  return `<span class="av rel-${relOf(p)} ${size}" data-av="${esc(p.u)}" aria-hidden="true">${esc(ch)}${src ? `<img class="pf" src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : ''}</span>`;
+}
+// A photo arrived: put it on every avatar for that username already on screen.
+function showPhoto(u, src) {
+  document.querySelectorAll(`.av[data-av="${u}"]`).forEach(el => {
+    if (el.querySelector('.pf')) return;
+    const im = document.createElement('img');
+    im.className = 'pf'; im.alt = ''; im.referrerPolicy = 'no-referrer'; im.src = src;
+    el.appendChild(im);
+  });
+}
+function refreshPhotoStatus() { const st = $('#photo-status'); if (st) st.textContent = photoStatus(); }
+function photoStatus() {
+  const s = Photos.status();
+  const today = s.limited ? `Today's ${s.limit} lookups are used up. More load tomorrow.` : `${s.used} of ${s.limit} lookups used today.`;
+  return `${today} ${s.keeps ? `${fmt(s.saved)} saved on this phone.` : 'Photos can\'t be saved on this device, so they reload each day.'}`;
+}
+// Photos for the accounts about to be reviewed come first.
+function wantReviewPhotos() {
+  if (S.settings.photos !== 'on' || !S.L || !S.guide.swipeTip) return;
+  Photos.want(queueList().slice(0, Photos.LIMIT).map(p => p.u));
 }
 const header = (title, sub = '') => `<header class="lt"><h1>${esc(title)}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</header>`;
 const stepList = items => `<ol class="steps">${items.map(s => `<li>${s}</li>`).join('')}</ol>`;
@@ -731,8 +753,13 @@ function viewMore() {
     <div class="group pad-in">${seg('theme', s.theme, [['auto', 'Match iPhone'], ['light', 'Light'], ['dark', 'Dark']])}</div>
     ${isMobile ? `<h2 class="group-title">Open profiles in</h2>
     <div class="group pad-in">${seg('open', s.open, [['app', 'Instagram app'], ['web', 'Browser']])}</div>` : ''}
-    <p class="fine pad">${I.lock} ${store.persistent ? 'Everything is stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
-    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.3.</p>`;
+    <h2 class="group-title">Profile photos</h2>
+    <div class="group pad-in">${seg('photos', s.photos === 'on' ? 'on' : 'off', [['off', 'Off'], ['on', 'On']])}</div>
+    <p class="fine pad">Instagram's export has no photos. When this is on, Mutuals asks <a class="inline-link" href="https://unavatar.io" target="_blank" rel="noopener">unavatar.io</a>, a separate free service, for each account's public photo. That service sees the usernames it is asked about, about ${Photos.LIMIT} a day, starting with the accounts next in Review. It never touches your Instagram login.</p>
+    ${s.photos === 'on' ? `<p class="fine pad" id="photo-status">${esc(photoStatus())}</p>
+    ${Photos.status().saved ? `<div class="group"><button class="cell" data-act="photos-clear"><span>Delete saved photos</span></button></div>` : ''}` : ''}
+    <p class="fine pad">${I.lock} ${store.persistent ? 'Your lists are stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
+    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.4.</p>`;
 }
 
 /* ---------- profile sheet ---------- */
@@ -755,7 +782,7 @@ function profileSheet(u) {
     ${rel === 'in' ? `<button class="btn btn-quiet" data-act="mark" data-u="${esc(u)}" data-type="${mark ? '' : 'followed'}">${mark ? 'Remove the followed mark' : 'I\'ve followed this account back'}</button>` : ''}
     <div class="facts">${facts}${fact('Account type', S.tags[u] && S.tags[u].label ? `${esc(S.tags[u].label)}, your label`
       : typeOf(p) ? `Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from "${esc(typeOf(p).word)}" in the username</small>` : `No hint in the username<small>Often a personal account</small>`)}${S.snap ? fact('Source', `Export of ${esc(dateMs(S.snap.at))}`) : ''}</div>
-    <div class="unavail">${I.info}<p><b>Photo, name, bio, verified badge and mutual followers aren't available.</b> Instagram's export has usernames and dates only. Mutuals never looks accounts up online, so the account type is a guess from the username and can be wrong. Open the profile to see the rest.</p></div>
+    <div class="unavail">${I.info}<p><b>Name, bio, verified badge and mutual followers aren't available.</b> Instagram's export has usernames and dates only. ${S.settings.photos === 'on' ? 'The photo, when one shows, comes from unavatar.io.' : 'Photos are off; you can turn them on under More.'} Mutuals never looks accounts up online, so the account type is a guess from the username and can be wrong. Open the profile to see the rest.</p></div>
     <button class="btn btn-quiet" data-act="copy" data-u="${esc(u)}">Copy username</button>
   </div>`;
 }
@@ -930,6 +957,7 @@ async function restoreBackup(text) {
   if (data.snap && !(okPairs(data.snap.followers) && okPairs(data.snap.following))) throw fail('That backup file is damaged', 'Its lists are not in the expected format.');
   for (const k of KEYS) if (data[k] !== undefined && data[k] !== null) S[k] = data[k];
   await save(...KEYS);
+  Photos.setEnabled(S.settings.photos === 'on');
   applyTheme(); build(); closeSheet();
   S.tab = 'home'; render(true);
   toast('Backup restored.');
@@ -962,6 +990,7 @@ function render(resetScroll) {
   if (S.tab === 'people' && S.L) refreshList();
   view.scrollTop = keep;
   if (S.tab === 'people') paintList(true);
+  if (S.tab === 'review' || S.tab === 'home') wantReviewPhotos();
 }
 function go(tab) {
   if (S.tab === tab) { $('#view').scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' }); return; }
@@ -1053,7 +1082,7 @@ const A = {
     refreshList();
   },
   kept: () => { S.pv = { ...S.pv, seg: 'notback', filter: 'kept', q: '', custom: null, type: null }; S.tab = 'people'; render(true); },
-  profile: el => { openSheet(profileSheet(el.dataset.u)); },
+  profile: el => { openSheet(profileSheet(el.dataset.u)); if (S.settings.photos === 'on' && !person(el.dataset.u).gone) Photos.want([el.dataset.u], true); },
   open: el => { haptic(); beginOpen(el.dataset.u); },
   keep: el => {
     const u = el.dataset.u;
@@ -1085,16 +1114,19 @@ const A = {
   set: el => {
     S.settings[el.dataset.name] = el.dataset.value; save('settings');
     if (el.dataset.name === 'theme') applyTheme();
+    if (el.dataset.name === 'photos') { Photos.setEnabled(el.dataset.value === 'on'); wantReviewPhotos(); }
     haptic(); render();
   },
+  'photos-clear': async () => { await Photos.clear(); render(); toast('Saved photos deleted.'); },
   backup: () => backup(),
   'erase-ask': () => openSheet(`<div class="result"><h2>Erase everything in Mutuals?</h2>
     <p>This removes your imported lists, kept accounts, marks and history from this device. It can't be undone. Your Instagram account isn't affected.</p>
     <button class="btn btn-danger" data-act="erase">Erase all data</button><button class="btn" data-act="sheet-close">Cancel</button></div>`),
   erase: async () => {
+    Photos.reset();
     await store.clear();
     Object.assign(S, { snap: null, tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' }, history: [], changes: [], undo: [], confirmU: null,
-      settings: { theme: 'auto', open: 'app' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
+      settings: { theme: 'auto', open: 'app', photos: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
       pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null } });
     applyTheme(); build(); closeSheet(); S.tab = 'home'; render(true);
     toast('All data erased.');
@@ -1190,6 +1222,7 @@ view.addEventListener('pointercancel', e => endSwipe(e, true));
 /* ---------- start ---------- */
 async function start() {
   await load();
+  await Photos.init(S.settings.photos === 'on', showPhoto, refreshPhotoStatus);
   applyTheme();
   if (isStandalone && !S.guide.installed) { S.guide.installed = true; save('guide'); }
   render(true);
