@@ -1,8 +1,8 @@
 // Offline shell. Only this app's own files are ever fetched or cached.
-const VERSION = 'mutuals-v6';
+const VERSION = 'mutuals-v7';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/theme.js', 'js/app.js', 'js/parse.js', 'js/zip.js', 'js/store.js', 'js/guide.js', 'js/guess.js', 'js/photos.js',
+  'js/theme.js', 'js/app.js', 'js/parse.js', 'js/zip.js', 'js/store.js', 'js/guide.js', 'js/guess.js', 'js/photos.js', 'js/known.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

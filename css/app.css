@@ -236,10 +236,12 @@ button.cell:active { background: var(--fill); }
 /* review */
 .progress { height: 6px; border-radius: 3px; background: var(--fill2); overflow: hidden; margin: 0 4px 18px; }
 .progress i { display: block; height: 100%; background: var(--you); border-radius: 3px; transition: width .4s ease; }
-.deck { position: relative; height: min(46vh, 340px); min-height: 250px; margin: 0 4px; }
-.card { position: absolute; inset: 0; background: var(--surface); border-radius: 30px; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 20px; text-align: center; touch-action: pan-y; transition: transform .28s cubic-bezier(.2, .8, .2, 1); will-change: transform; }
+.deck { position: relative; margin: 0 4px; }
+.card { position: relative; min-height: min(42vh, 320px); background: var(--surface); border-radius: 30px; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 20px; text-align: center; touch-action: pan-y; transition: transform .28s cubic-bezier(.2, .8, .2, 1); will-change: transform; }
 .card.dragging { transition: none; }
-.card.ghost { transform: translateY(12px) scale(.94); opacity: .55; box-shadow: none; }
+.card.ghost { position: absolute; inset: 0; min-height: 0; transform: translateY(12px) scale(.94); opacity: .55; box-shadow: none; }
+.card.practice { padding-top: 58px; padding-bottom: 54px; }
+.card .av.xl { width: 80px; height: 80px; font-size: 33px; }
 .card-name { font: 800 26px/1.15 var(--round); letter-spacing: -.01em; margin-top: 16px; max-width: 100%; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .card-meta { color: var(--ink2); font-size: 15px; }
 .rel-text-out { color: var(--you); font-weight: 600; }
@@ -331,6 +333,10 @@ button.cell:active { background: var(--fill); }
 .recbar { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 16px; padding: 12px 14px; border-radius: 14px; background: var(--surface); font-size: 14px; line-height: 1.35; color: var(--ink2); }
 .recbar span { flex: 1; min-width: 0; }
 .recbar b { flex: none; color: var(--you); font-weight: 650; }
+.card-inter, .card-known { margin-top: 8px; font-size: 15px; font-weight: 600; display: grid; justify-items: center; text-align: center; }
+.card-inter small, .card-known small { display: block; font-size: 12.5px; font-weight: 400; color: var(--ink2); }
+.profile .card-inter, .profile .card-known { margin: 0 0 4px; }
+.tag-known { background: var(--both-soft); color: var(--both); }
 .card-why { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 2px; font-size: 14.5px; color: var(--ink2); }
 .rel-text-both { color: var(--both); font-weight: 600; }
 .recprefs h3 { font: 700 16px/1.2 var(--round); margin-top: 8px; }
@@ -354,7 +360,7 @@ button.cell:active { background: var(--fill); }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
 @media (min-width: 700px) { .legend b { font-size: 30px; } }
-@media (max-height: 640px) { .deck { min-height: 210px; } .av.xl { width: 72px; height: 72px; font-size: 30px; } }
+@media (max-height: 700px) { .card { min-height: 0; padding: 16px; } .card .av.xl { width: 60px; height: 60px; font-size: 25px; } .card-name { margin-top: 10px; font-size: 23px; } .deck-actions { margin-top: 16px; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

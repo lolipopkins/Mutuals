@@ -117,7 +117,7 @@ export const TOPICS = [
       <h3>What it goes by</h3>
       <ul class="plain">
         <li><b>Follow-back:</b> whether they follow you.</li>
-        <li><b>Your likes and comments:</b> how many you left on their posts and when the last one was. This comes from your own export.</li>
+        <li><b>Your interactions:</b> how many times you liked, commented on, reacted to a story of, or saved a post from each account, and when the last time was. Each card says "You interacted with this account" and the count. This comes from your own export.</li>
         <li><b>Follow date:</b> so accounts you only just followed are left alone.</li>
         <li><b>Type guess:</b> so you can leave out likely creators, businesses or fan pages.</li>
       </ul>
@@ -156,7 +156,7 @@ export const TOPICS = [
       <ul class="plain">
         <li><b>No live connection.</b> Instagram's official API only works for professional accounts and has no way to list followers or following. The personal-account API was shut down in December 2024.</li>
         <li><b>No follow or unfollow button.</b> There is no official way for an app to do either. Mutuals opens the profile so you can do it in Instagram in two taps.</li>
-        <li><b>No names, bios or verified badges.</b> The export contains usernames and dates only. Open the profile to see the rest.</li>
+        <li><b>No bios or verified badges, and names only for well-known accounts.</b> The export contains usernames and dates only. The optional switch under More asks Wikidata, which lists public figures, brands and organisations but not ordinary accounts or most small creators.</li>
         <li><b>Photos only through a separate service, and slowly.</b> Instagram offers no way to load them for a personal account. The optional Profile photos switch under More uses unavatar.io, which allows about 25 lookups a day and doesn't find every account.</li>
         <li><b>No confirmed account type.</b> The export doesn't say whether an account is personal, a business or a creator. Mutuals guesses from the username and marks the guess with a question mark.</li>
         <li><b>No mutual-follower counts.</b> Other people's follower lists aren't in any official API, and reading them means logging in as you from a script. Instagram shows the count on each profile when you open it.</li>
@@ -172,6 +172,7 @@ export const TOPICS = [
         <li>Mutuals never asks for your Instagram password and never logs in to Instagram.</li>
         <li>Your export is read on this device and is never uploaded.</li>
         <li>By default the app contacts nothing except its own files. If you turn on <b>Profile photos</b> under More, it asks unavatar.io for one public photo per username, about 25 a day. That service sees those usernames. Turn it off and the requests stop.</li>
+        <li><b>Describe well-known accounts</b>, also off by default, asks Wikidata which usernames you follow are listed there. Wikidata sees those usernames.</li>
         <li>Your lists, kept accounts and history are stored in this app on this phone only.</li>
         <li><b>Erase all data</b> under More removes everything at once.</li>
         <li>There are no accounts, ads, analytics or trackers.</li>

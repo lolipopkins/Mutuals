@@ -3,6 +3,7 @@ import { listZip, readEntry } from './zip.js';
 import { parseExport, isWanted } from './parse.js';
 import { guessType } from './guess.js';
 import { Photos } from './photos.js';
+import { Known } from './known.js';
 import { TOPICS, REQUEST_STEPS, DOWNLOAD_STEPS, INSTALL_STEPS, EXPORT_URL, REMEMBER, FIND_TEXT, STEPS_TEXT } from './guide.js';
 
 /* ---------- small helpers ---------- */
@@ -56,7 +57,7 @@ const I = {
 const S = {
   tab: 'home', snap: null, P: new Map(), L: null, pending: [],
   tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' },
-  settings: { theme: 'auto', open: 'app', photos: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
+  settings: { theme: 'auto', open: 'app', photos: 'off', known: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
   history: [], changes: [],
   rec: { scope: 'notback', quiet: '12', age: '1', skip: [], auto: 'ask' }, reviewMode: 'all',
   pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null },
@@ -102,7 +103,40 @@ const TYPE_NAME = { business: 'Business', creator: 'Creator', fan: 'Fan page' };
 const TYPE_LOOKS = { business: 'a business or brand', creator: 'a creator or artist', fan: 'a fan or theme page' };
 // A guess from the username only. Cached on the person so big lists stay fast.
 const typeOf = p => { if (p.g === undefined) p.g = guessType(p.u); return p.g; };
-const typeKey = p => { const g = typeOf(p); return g ? g.type : 'none'; };
+const typeKey = p => { if (Known.get(p.u)) return 'known'; const g = typeOf(p); return g ? g.type : 'none'; };
+// How many times you liked, commented on, reacted to a story of, or saved a post from this account.
+const interCount = p => (p.x ? p.x[0] + p.x[1] + p.x[2] + p.x[3] : 0);
+const interParts = p => [[0, 'like', 'likes'], [1, 'comment', 'comments'], [2, 'story reaction', 'story reactions'], [3, 'save', 'saves']]
+  .filter(([i]) => p.x && p.x[i]).map(([i, one, many]) => plural(p.x[i], one, many)).join(', ');
+function interLine(p) {
+  if (!hasAct() || !p.out) return '';
+  const n = interCount(p);
+  return n ? `<p class="card-inter">You interacted with this account ${n === 1 ? 'once' : fmt(n) + ' times'}<small>${esc(interParts(p))}${p.x[4] ? `, latest ${esc(monthSec(p.x[4]))}` : ''}</small></p>`
+    : `<p class="card-inter">You've never interacted with this account<small>No likes, comments, story reactions or saves in your export</small></p>`;
+}
+function knownLine(p) {
+  const k = Known.get(p.u);
+  return k ? `<p class="card-known">${esc(k[0] || 'Listed on Wikidata')}<small>${esc(k[1] ? k[1] + '. ' : '')}From Wikidata</small></p>` : '';
+}
+let knownTimer = 0;
+function knownFound() {
+  clearTimeout(knownTimer);
+  knownTimer = setTimeout(() => {
+    if (sw || sd) return;
+    if (S.tab === 'people') refreshList(); else if (S.tab === 'review') render();
+  }, 350);
+}
+function knownStatus() {
+  const k = Known.status();
+  if (k.failed) return 'Wikidata couldn\'t be reached just now. Mutuals will try again the next time you open it.';
+  return `${fmt(k.checked)} accounts checked, ${fmt(k.found)} listed on Wikidata.${k.waiting ? ' Still checking.' : ''}`;
+}
+function refreshKnownStatus() { const st = $('#known-status'); if (st) st.textContent = knownStatus(); }
+// Ask about the accounts in the review queue first, then everyone else you follow.
+function wantKnown() {
+  if (S.settings.known !== 'on' || !S.L) return;
+  Known.want(queueList().map(p => p.u).concat(S.L.following.map(p => p.u)));
+}
 const toReview = () => (S.L ? S.L.notback.filter(p => !isKept(p.u) && !markOf(p.u)) : []);
 
 /* ---------- recommended unfollows ---------- */
@@ -134,7 +168,7 @@ function recSummary() {
   const r = S.rec, parts = [r.scope === 'all' ? 'Everyone you follow' : 'Not following you back'];
   if (hasAct() && r.quiet !== 'off') parts.push(r.quiet === 'never' ? 'no likes or comments ever' : `no likes or comments in ${r.quiet === '12' ? 'a year' : r.quiet + ' months'}`);
   if (r.age !== 'any') parts.push(`followed over ${r.age === '1' ? 'a month' : r.age === '12' ? 'a year' : r.age + ' months'} ago`);
-  if (r.skip.length) parts.push(`without ${r.skip.map(k => TYPE_NAME[k].toLowerCase()).join(', ')} guesses`);
+  if (r.skip.length) parts.push(`leaving out ${r.skip.map(k => (k === 'known' ? 'well-known accounts' : TYPE_NAME[k].toLowerCase() + ' guesses')).join(', ')}`);
   return parts.join(', ');
 }
 function activeQueue() {
@@ -161,7 +195,7 @@ function recPrefs() {
     <h3>I followed them</h3>
     <div class="optrow">${opt('age', 'any', 'Any time')}${opt('age', '1', 'Over a month ago')}${opt('age', '6', 'Over 6 months ago')}${opt('age', '12', 'Over a year ago')}</div>
     <h3>Leave out</h3>
-    <div class="optrow">${['creator', 'business', 'fan'].map(k => `<button class="chip${r.skip.includes(k) ? ' on' : ''}" data-act="rec-skip" data-type="${k}" aria-pressed="${r.skip.includes(k)}">${TYPE_NAME[k]}? guesses</button>`).join('')}</div>
+    <div class="optrow">${(S.settings.known === 'on' ? ['known'] : []).concat(['creator', 'business', 'fan']).map(k => `<button class="chip${r.skip.includes(k) ? ' on' : ''}" data-act="rec-skip" data-type="${k}" aria-pressed="${r.skip.includes(k)}">${k === 'known' ? 'Well-known accounts' : TYPE_NAME[k] + '? guesses'}</button>`).join('')}</div>
     <p class="fine">Accounts you've kept are always left out.</p>
     <h3>When I come back from Instagram</h3>
     <div class="optrow">${opt('auto', 'ask', 'Ask what I did')}${opt('auto', 'yes', 'Assume I unfollowed')}</div>
@@ -590,7 +624,7 @@ const SEGS = [
   ['notback', 'Don\'t follow back'], ['fans', 'You don\'t follow back'], ['mutual', 'Mutual'],
   ['following', 'Following'], ['followers', 'Followers'], ['pending', 'Requested'],
 ];
-const SORTS = { newest: 'Newest', oldest: 'Oldest', az: 'A to Z' };
+const SORTS = { newest: 'Newest', oldest: 'Oldest', az: 'A to Z', quiet: 'Least contact' };
 const LABELS = ['Friend', 'Creator', 'Business', 'Celebrity', 'Other'];
 const ROW = 64;
 let vl = { items: [], start: -1, end: -1 };
@@ -614,6 +648,7 @@ function currentItems(opts = {}) {
   } else return items;
   const key = p => (pv.custom ? Math.max(p.to, p.ti) : (pv.seg === 'fans' || pv.seg === 'followers') ? p.ti : pv.seg === 'mutual' ? Math.max(p.to, p.ti) : p.to);
   if (pv.sort === 'az') items.sort((a, b) => (a.u < b.u ? -1 : a.u > b.u ? 1 : 0));
+  else if (pv.sort === 'quiet') items.sort((a, b) => interCount(a) - interCount(b) || (a.x ? a.x[4] : 0) - (b.x ? b.x[4] : 0) || (a.u < b.u ? -1 : 1));
   else if (!(pv.custom && pv.custom.keepOrder && pv.sort === 'newest')) {
     const dir = pv.sort === 'newest' ? -1 : 1;
     items.sort((a, b) => { const ka = key(a), kb = key(b); if (!ka !== !kb) return ka ? -1 : 1; return (ka - kb) * dir || (a.u < b.u ? -1 : 1); });
@@ -623,6 +658,8 @@ function currentItems(opts = {}) {
 function rowMeta(p) {
   const pv = S.pv, seg = pv.custom ? null : pv.seg;
   if (p.pending) return p.to ? `Requested ${monthSec(p.to)}` : 'Request not accepted yet';
+  const k = Known.get(p.u);
+  if (k && !(pv.custom && pv.custom.why)) return [k[0], k[1]].filter(Boolean).join(', ');
   if (seg === 'notback' || seg === 'following') return p.to ? `You followed ${monthSec(p.to)}` : 'Follow date not in export';
   if (seg === 'fans' || seg === 'followers') return p.ti ? `Followed you ${monthSec(p.ti)}` : 'Follow date not in export';
   if (seg === 'mutual') return 'You follow each other';
@@ -634,6 +671,7 @@ function rowHTML(p, i) {
   const g = typeOf(p);
   const tag = mark ? `<span class="tag tag-mark">${mark === 'unfollowed' ? 'Marked unfollowed' : 'Marked followed'}</span>`
     : kept ? `<span class="tag">${esc((S.tags[p.u].label) || 'Kept')}</span>`
+    : Known.get(p.u) ? `<span class="tag tag-known">Well known</span>`
     : g ? `<span class="tag tag-guess" title="Guess from the username">${TYPE_NAME[g.type]}?</span>` : '';
   return `<div class="row" style="transform:translateY(${i * ROW}px)" data-u="${esc(p.u)}">
     <div class="row-under"><span class="ru-l">${kept ? 'Remove keep' : 'Keep'}</span><span class="ru-r">Open</span></div>
@@ -668,10 +706,10 @@ function filterChips() {
     status = Object.keys(names).map(k => `<button class="chip${pv.filter === k ? ' on' : ''}" data-act="filter" data-filter="${k}">${names[k]} <i>${fmt(c[k])}</i></button>`).join('');
   }
   // Account-type guesses, counted over the list as currently filtered by status.
-  const n = { business: 0, creator: 0, fan: 0, none: 0 };
+  const n = { known: 0, business: 0, creator: 0, fan: 0, none: 0 };
   for (const p of currentItems({ beforeType: true })) n[typeKey(p)]++;
-  const tn = { none: 'No hint', creator: 'Creator?', business: 'Business?', fan: 'Fan page?' };
-  const types = (n.business + n.creator + n.fan) ? Object.keys(tn).filter(k => n[k] || pv.type === k)
+  const tn = { none: 'No hint', known: 'Well known', creator: 'Creator?', business: 'Business?', fan: 'Fan page?' };
+  const types = (n.known + n.business + n.creator + n.fan) ? Object.keys(tn).filter(k => n[k] || pv.type === k)
     .map(k => `<button class="chip chip-type${pv.type === k ? ' on' : ''}" data-act="type" data-type="${k}">${tn[k]} <i>${fmt(n[k])}</i></button>`).join('') : '';
   return status + (status && types ? '<span class="chip-sep" aria-hidden="true"></span>' : '') + types;
 }
@@ -771,8 +809,8 @@ function viewReview() {
         <h2 class="card-name">@${esc(p.u)}</h2>
         ${confirming ? `<p class="card-q">Did you unfollow this account?</p>`
         : `<p class="card-meta">${p.to ? `You followed ${esc(dateSec(p.to))}` : 'Follow date not in export'}</p><p class="card-meta rel-text-${p.in ? 'both' : 'out'}">${p.in ? 'Follows you back' : 'Doesn\'t follow you back'}</p>
-           ${rec ? `<ul class="card-why">${whyList(p).slice(1).filter(w => !w.startsWith('You followed')).map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-           ${typeOf(p) ? `<p class="card-guess">Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from the word "${esc(typeOf(p).word)}" in the username</small></p>` : ''}
+           ${interLine(p)}${knownLine(p)}
+           ${typeOf(p) && !Known.get(p.u) ? `<p class="card-guess">Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from the word "${esc(typeOf(p).word)}" in the username</small></p>` : ''}
            <button class="link" data-act="profile" data-u="${esc(p.u)}">Details</button>`}
       </article>
     </div>
@@ -857,8 +895,12 @@ function viewMore() {
     <p class="fine pad">Instagram's export has no photos. When this is on, Mutuals asks <a class="inline-link" href="https://unavatar.io" target="_blank" rel="noopener">unavatar.io</a>, a separate free service, for each account's public photo. That service sees the usernames it is asked about, about ${Photos.LIMIT} a day, starting with the accounts next in Review. It never touches your Instagram login.</p>
     ${s.photos === 'on' ? `<p class="fine pad" id="photo-status">${esc(photoStatus())}</p>
     ${Photos.status().saved ? `<div class="group"><button class="cell" data-act="photos-clear"><span>Delete saved photos</span></button></div>` : ''}` : ''}
+    <h2 class="group-title">Describe well-known accounts</h2>
+    <div class="group pad-in">${seg('known', s.known === 'on' ? 'on' : 'off', [['off', 'Off'], ['on', 'On']])}</div>
+    <p class="fine pad">When this is on, Mutuals asks <a class="inline-link" href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a>, the free database behind Wikipedia, which accounts you follow are listed there, and shows their name and a one-line description. Wikidata sees those usernames. Only public figures, brands and organisations are listed, so most accounts won't get one.</p>
+    ${s.known === 'on' ? `<p class="fine pad" id="known-status">${esc(knownStatus())}</p>` : ''}
     <p class="fine pad">${I.lock} ${store.persistent ? 'Your lists are stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
-    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.5.</p>`;
+    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.6.</p>`;
 }
 
 /* ---------- profile sheet ---------- */
@@ -873,15 +915,17 @@ function profileSheet(u) {
     ${avatar(p, 'xl')}
     <h2 class="card-name">@${esc(u)}</h2>
     <p class="relpill rel-bg-${p.pending ? 'none' : rel}">${p.pending ? 'Follow request pending' : REL_TEXT[rel]}</p>
+    ${interLine(p)}${knownLine(p)}
     ${mark ? `<p class="fine">You marked this account as ${mark}. Your next import confirms it.</p>` : ''}
     <a class="btn btn-primary btn-open" ${openAttrs(u)}>${I.out}Open in Instagram</a>
     ${p.out ? `<button class="btn" data-act="keep-toggle" data-u="${esc(u)}">${kept ? 'Stop keeping' : 'Keep following on purpose'}</button>` : ''}
     ${kept ? `<div class="labels" role="radiogroup" aria-label="Label">${LABELS.map(l => `<button class="chip${S.tags[u].label === l ? ' on' : ''}" data-act="label" data-u="${esc(u)}" data-label="${l}">${l}</button>`).join('')}</div>` : ''}
     ${rel === 'out' && !kept ? `<button class="btn btn-quiet" data-act="mark" data-u="${esc(u)}" data-type="${mark ? '' : 'unfollowed'}">${mark ? 'Remove the unfollowed mark' : 'I\'ve unfollowed this account'}</button>` : ''}
     ${rel === 'in' ? `<button class="btn btn-quiet" data-act="mark" data-u="${esc(u)}" data-type="${mark ? '' : 'followed'}">${mark ? 'Remove the followed mark' : 'I\'ve followed this account back'}</button>` : ''}
-    <div class="facts">${facts}${hasAct() && p.out ? fact('Your likes and comments', p.x ? `${plural(p.x[0], 'like', 'likes')}, ${plural(p.x[1], 'comment', 'comments')}${p.x[2] ? `, ${plural(p.x[2], 'story reaction', 'story reactions')}` : ''}${p.x[3] ? `, ${plural(p.x[3], 'save', 'saves')}` : ''}${p.x[4] ? `<small>Latest ${esc(dateSec(p.x[4]))}</small>` : ''}` : 'None in your export') : ''}${fact('Account type', S.tags[u] && S.tags[u].label ? `${esc(S.tags[u].label)}, your label`
+    <div class="facts">${facts}${fact('Account type', S.tags[u] && S.tags[u].label ? `${esc(S.tags[u].label)}, your label`
+      : Known.get(u) ? `Well-known account<small>Listed on Wikidata</small>`
       : typeOf(p) ? `Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from "${esc(typeOf(p).word)}" in the username</small>` : `No hint in the username<small>Often a personal account</small>`)}${S.snap ? fact('Source', `Export of ${esc(dateMs(S.snap.at))}`) : ''}</div>
-    <div class="unavail">${I.info}<p><b>Name, bio, verified badge and mutual followers aren't available.</b> Instagram's export has usernames and dates only. ${S.settings.photos === 'on' ? 'The photo, when one shows, comes from unavatar.io.' : 'Photos are off; you can turn them on under More.'} Mutuals never looks accounts up online, so the account type is a guess from the username and can be wrong. Open the profile to see the rest.</p></div>
+    <div class="unavail">${I.info}<p><b>Bio, verified badge and mutual followers aren't available.</b> Instagram's export has usernames and dates only. ${S.settings.known === 'on' ? 'Names and descriptions appear only for accounts listed on Wikidata.' : 'Names for well-known accounts can be turned on under More.'} ${S.settings.photos === 'on' ? 'The photo, when one shows, comes from unavatar.io.' : 'Photos are off; you can turn them on under More.'} Mutuals never looks accounts up online, so the account type is a guess from the username and can be wrong. Open the profile to see the rest.</p></div>
     <button class="btn btn-quiet" data-act="copy" data-u="${esc(u)}">Copy username</button>
   </div>`;
 }
@@ -1075,7 +1119,7 @@ async function restoreBackup(text) {
   if (data.snap && !(okPairs(data.snap.followers) && okPairs(data.snap.following))) throw fail('That backup file is damaged', 'Its lists are not in the expected format.');
   for (const k of KEYS) if (data[k] !== undefined && data[k] !== null) S[k] = data[k];
   await save(...KEYS);
-  Photos.setEnabled(S.settings.photos === 'on');
+  Photos.setEnabled(S.settings.photos === 'on'); Known.setEnabled(S.settings.known === 'on');
   applyTheme(); build(); closeSheet();
   S.tab = 'home'; render(true);
   toast('Backup restored.');
@@ -1108,7 +1152,7 @@ function render(resetScroll) {
   if (S.tab === 'people' && S.L) refreshList();
   view.scrollTop = keep;
   if (S.tab === 'people') paintList(true);
-  if (S.tab === 'review' || S.tab === 'home') wantReviewPhotos();
+  if (S.tab === 'review' || S.tab === 'home') { wantReviewPhotos(); wantKnown(); }
 }
 function go(tab) {
   if (S.tab === tab) { $('#view').scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' }); return; }
@@ -1215,7 +1259,7 @@ const A = {
   type: el => { S.pv.type = S.pv.type === el.dataset.type ? null : el.dataset.type; $('#view').scrollTop = 0; refreshList(); },
   filter: el => { S.pv.filter = el.dataset.filter; $('#view').scrollTop = 0; refreshList(); },
   sort: () => {
-    const keys = Object.keys(SORTS);
+    const keys = Object.keys(SORTS).filter(k => k !== 'quiet' || hasAct());
     S.pv.sort = keys[(keys.indexOf(S.pv.sort) + 1) % keys.length];
     $('#sort-label').textContent = SORTS[S.pv.sort];
     refreshList();
@@ -1254,6 +1298,7 @@ const A = {
     S.settings[el.dataset.name] = el.dataset.value; save('settings');
     if (el.dataset.name === 'theme') applyTheme();
     if (el.dataset.name === 'photos') { Photos.setEnabled(el.dataset.value === 'on'); wantReviewPhotos(); }
+    if (el.dataset.name === 'known') { Known.setEnabled(el.dataset.value === 'on'); wantKnown(); }
     haptic(); render();
   },
   'photos-clear': async () => { await Photos.clear(); render(); toast('Saved photos deleted.'); },
@@ -1262,10 +1307,10 @@ const A = {
     <p>This removes your imported lists, kept accounts, marks and history from this device. It can't be undone. Your Instagram account isn't affected.</p>
     <button class="btn btn-danger" data-act="erase">Erase all data</button><button class="btn" data-act="sheet-close">Cancel</button></div>`),
   erase: async () => {
-    Photos.reset();
+    Photos.reset(); Known.reset();
     await store.clear();
     Object.assign(S, { snap: null, tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' }, history: [], changes: [], undo: [], confirmU: null,
-      settings: { theme: 'auto', open: 'app', photos: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
+      settings: { theme: 'auto', open: 'app', photos: 'off', known: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
       rec: { scope: 'notback', quiet: '12', age: '1', skip: [], auto: 'ask' }, reviewMode: 'all',
       pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null } });
     applyTheme(); build(); closeSheet(); S.tab = 'home'; render(true);
@@ -1363,6 +1408,7 @@ view.addEventListener('pointercancel', e => endSwipe(e, true));
 async function start() {
   await load();
   await Photos.init(S.settings.photos === 'on', showPhoto, refreshPhotoStatus);
+  await Known.init(S.settings.known === 'on', knownFound, refreshKnownStatus);
   applyTheme();
   if (isStandalone && !S.guide.installed) { S.guide.installed = true; save('guide'); }
   render(true);

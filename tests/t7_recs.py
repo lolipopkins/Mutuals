@@ -57,7 +57,7 @@ try:
     want=expected(t,at)
     check('run: header and summary', f'{len(want)} accounts recommended to unfollow' in pg.inner_text('.lt') and 'no likes or comments in a year' in pg.inner_text('.recbar'), pg.inner_text('.recbar'))
     check('run: first card is the least-contacted, longest-followed account', card(pg)==want[0], (card(pg),want[0]))
-    check('run: card gives its reason', 'No likes or comments from you' in pg.inner_text('.card:not(.ghost)'), pg.inner_text('.card:not(.ghost)'))
+    check('run: card says you never interacted', "You've never interacted with this account" in pg.inner_text('.card:not(.ghost)'), pg.inner_text('.card:not(.ghost)'))
     if overflow(pg): fails.append('run overflow'); print('FAIL run overflows')
     pg.screenshot(path=f'{SHOTS}/rec-run.png')
     # ask mode: returns from Instagram -> asks
@@ -74,11 +74,23 @@ try:
     pg.evaluate("document.querySelector('#view').scrollTop=0"); pg.wait_for_timeout(80); check('see all: rows give the reason', 'No likes or comments' in pg.inner_text('#vlist .row .meta'), pg.inner_text('#vlist .row .meta'))
     # profile shows your activity toward an account you liked long ago
     old=next(u for u in t['notback'] if u in t['act'] and t['act'][u][0]==2); pg.click('[data-act=custom-clear]'); pg.click('[data-filter=all]'); pg.fill('#q',old); pg.wait_for_timeout(150)
-    pg.click('#vlist .row .row-text'); pg.wait_for_selector('.profile'); check('profile: shows your likes and comments', '2 likes, 0 comments' in pg.inner_text('.facts'), pg.inner_text('.facts')); pg.keyboard.press('Escape'); pg.wait_for_timeout(350)
+    pg.click('#vlist .row .row-text'); pg.wait_for_selector('.profile'); txt=pg.inner_text('.profile'); check('profile: "You interacted with this account 2 times"', 'You interacted with this account 2 times' in txt and '2 likes' in txt, txt[:200]); pg.keyboard.press('Escape'); pg.wait_for_timeout(350)
     # one-by-one mode still intact
     tab(pg,'review')
     if pg.locator('[data-act=tip-done]').count(): pg.click('[data-act=tip-done]'); pg.wait_for_timeout(350)
     pg.click('[data-act=review-mode][data-mode=all]'); pg.wait_for_timeout(200); check('one by one: unchanged, with progress bar', pg.locator('.progress').count()==1 and "who don't follow you back" in pg.inner_text('.lt'))
+    seen_inter=False
+    for i in range(140):
+        u=card(pg); x=t['act'].get(u)
+        if x:
+            n=x[0]+x[1]+x[2]+x[3]; txt=pg.inner_text('.card:not(.ghost)'); seen_inter=(('once' if n==1 else f'{n} times') in txt and 'You interacted with this account' in txt); break
+        pg.click('.deck-actions [data-act=skip]'); pg.wait_for_timeout(40)
+    check('one by one: card shows "You interacted with this account N times"', seen_inter)
+    tab(pg,'people'); pg.fill('#q',''); pg.wait_for_timeout(100); pg.click('[data-filter=all]')
+    for i in range(4):
+        if pg.inner_text('#sort-label')=='Least contact': break
+        pg.click('[data-act=sort]'); pg.wait_for_timeout(80)
+    got=collect(pg); cnt=[sum((t['act'].get(u) or [0]*5)[:4]) for u in got]; check('people: can sort by least contact', pg.inner_text('#sort-label')=='Least contact' and cnt==sorted(cnt) and len(got)==len(t['notback'])-0, (pg.inner_text('#sort-label'),cnt[:5]))
     # a later export without activity keeps the old activity
     imp(pg,'second.zip'); pg.evaluate(NOLINK); pg.click('[data-act=rec-open]'); pg.wait_for_selector('.recprefs')
     check('newer export without likes keeps the earlier activity', f'{nl} likes' in pg.inner_text('.recprefs') and pg.locator('[data-name=quiet]').count()==5); c.close()

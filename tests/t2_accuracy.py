@@ -38,7 +38,9 @@ try:
     got=sorted(collect(pg)); check('search filters by substring', got==sorted(u for u in t['following'] if 'nova' in u), len(got))
     pg.fill('#q',''); pg.click('[data-act=sort]'); pg.click('[data-act=sort]'); pg.wait_for_timeout(100)   # -> A to Z
     got=collect(pg); check('sort A to Z', got==sorted(t['following']))
-    pg.click('[data-act=sort]'); pg.wait_for_timeout(100)  # -> newest
+    for i in range(4):
+        if pg.inner_text('#sort-label')=='Newest': break
+        pg.click('[data-act=sort]'); pg.wait_for_timeout(100)
     got=collect(pg); ts=[t['times'][u] for u in got]; check('sort newest first', ts==sorted(ts,reverse=True))
     # timestamps: followed date shown matches truth
     pg.click('[data-act=seg][data-seg=notback]'); pg.wait_for_timeout(100)

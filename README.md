@@ -12,7 +12,7 @@ It reads the official **Export your information** download from Instagram on you
 
 It never asks for your Instagram password and never logs in to Instagram. By default it makes no network requests except to load its own files.
 
-Optional: **Profile photos** (off by default, under More) asks [unavatar.io](https://unavatar.io) for one public photo per username, up to its free limit of 25 a day, and keeps loaded photos on the device.
+Optional: **Profile photos** (off by default, under More) asks [unavatar.io](https://unavatar.io) for one public photo per username, up to its free limit of 25 a day, and keeps loaded photos on the device. **Describe well-known accounts** (also off by default) asks [Wikidata](https://www.wikidata.org) which usernames you follow are listed there and shows the name and description.
 
 ## Using it
 
@@ -45,6 +45,7 @@ No build step, no dependencies, no backend.
 | `js/store.js` | IndexedDB storage on the device |
 | `js/guess.js` | Account-type guess from the username alone |
 | `js/photos.js` | Optional profile photos via unavatar.io, off by default |
+| `js/known.js` | Optional names and descriptions for well-known accounts from Wikidata, off by default |
 | `js/guide.js` | Built-in help text |
 | `sw.js`, `manifest.webmanifest` | Offline use and Home Screen install |
 
@@ -64,6 +65,7 @@ python3 tests/t4_edges.py
 python3 tests/t5_guess.py
 python3 tests/t6_photos.py
 python3 tests/t7_recs.py
+python3 tests/t8_known.py
 ```
 
 They were not run on a physical iPhone or in WebKit. Opening the Instagram app from a link, haptics and the Files picker behave as iOS decides; if the app link doesn't open Instagram, switch **Open profiles in** to Browser under More.
