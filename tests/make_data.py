@@ -52,11 +52,11 @@ def build(n_mutual, n_notback, n_fans, tag, split=0, shape='new', fmt='json', ex
             files[f"{base}blocked_profiles.json"] = json.dumps({"relationships_blocked_users": [{"title": "blocked_guy", "string_list_data": [{"href": "https://www.instagram.com/blocked_guy", "timestamp": NOW}]}]})
     else:
         files[f"{base}followers_1.html"] = html(followers, 'Followers'); files[f"{base}following.html"] = html(following, 'Following')
-    act = {}
+    act = {}; close_real = []
     if with_act:
         root = base.replace('connections/followers_and_following/', '') + 'your_instagram_activity/'
         def bump(u, i, t):
-            a = act.setdefault(u, [0, 0, 0, 0, 0]); a[i] += 1; a[4] = max(a[4], t)
+            a = act.setdefault(u, [0, 0, 0, 0, 0, 0, 0]); a[i] += 1; a[4] = max(a[4], t)
         likes = []
         def like(u, t, known=True):
             likes.append({"title": u, "string_list_data": [{"href": "https://www.instagram.com/p/C" + str(len(likes)) + "/", "value": "\ud83d\udc4d", "timestamp": t}]})
@@ -89,13 +89,47 @@ def build(n_mutual, n_notback, n_fans, tag, split=0, shape='new', fmt='json', ex
             t = NOW - random.randint(140, 160) * 86400; bump(u, 3, t)
             sv.append({"title": u, "string_map_data": {"Saved on": {"href": "https://www.instagram.com/p/s/", "timestamp": t}}})
         files[root + "saved/saved_posts.json"] = json.dumps({"saved_saved_media": sv})
-        files[root.replace('your_instagram_activity/', '') + "messages/inbox/someone_123/message_1.json"] = json.dumps({"participants": [{"name": "Someone"}], "messages": [{"sender_name": "Someone", "timestamp_ms": 1, "content": "private"}]})
+        top = root.replace('your_instagram_activity/', '')
+        files[top + "messages/inbox/someone_123/message_1.json"] = json.dumps({"participants": [{"name": "Someone"}], "messages": [{"sender_name": "Someone", "timestamp_ms": 1, "content": "private"}]})
+        import re as _re
+        plain = lambda u: _re.sub(r'[^a-z0-9]', '', u)
+        allnames = mutual + notback + fans
+        seen = {}
+        for u in allnames: seen[plain(u)] = seen.get(plain(u), 0) + 1
+        uniq_nb = [u for u in notback[62:110] if seen[plain(u)] == 1 and u not in act]
+        def thread(folder, people, n, days, part=1):
+            msgs = [{"sender_name": people[k % len(people)], "timestamp_ms": (NOW - days * 86400 - k * 60) * 1000, "content": "secret text " + str(k)} for k in range(n)]
+            files[root + f"messages/inbox/{folder}/message_{part}.json"] = json.dumps({"participants": [{"name": x} for x in people], "messages": msgs, "title": people[0], "is_still_participant": True, "thread_path": "inbox/" + folder})
+            return NOW - days * 86400
+        chatted = uniq_nb[:4]
+        for j, u in enumerate(chatted):
+            t = thread(plain(u) + "_10000" + str(j), [u, "Me"], 12, 3 + j)
+            for k in range(12): bump(u, 5, t)
+        t = thread(plain(chatted[0]) + "_100000", [chatted[0], "Me"], 5, 20, part=2)   # a long chat split over two files
+        for k in range(5): bump(chatted[0], 5, t)
+        thread("jakemiller_999", ["Jake Miller", "Me"], 30, 2)                             # chat under a display name: cannot be matched
+        thread(plain(uniq_nb[5]) + "_777", [uniq_nb[5], "Me", "Third Person"], 9, 1)       # group chat: ignored
+        files[root + f"messages/inbox/{plain(chatted[0])}_100000/photos/1.jpg"] = os.urandom(2000)
+        files[top + "messages/message_requests/stranger_5/message_1.json"] = json.dumps({"participants": [{"name": "x"}], "messages": []})
+        searched = uniq_nb[6:8]
+        sr = []
+        for u in searched:
+            t = NOW - random.randint(1, 20) * 86400; bump(u, 6, t)
+            sr.append({"title": "", "media_list_data": [], "string_map_data": {"Search": {"value": u}, "Time": {"timestamp": t}}})
+        sr.append({"title": "", "string_map_data": {"Search": {"value": "not a username at all"}, "Time": {"timestamp": NOW}}})
+        files[top + "logged_information/recent_searches/account_searches.json"] = json.dumps({"searches_user": sr})
+        files[top + "logged_information/recent_searches/word_or_phrase_searches.json"] = json.dumps({"searches_keyword": [{"title": "", "string_map_data": {"Search": {"value": chatted[1]}, "Time": {"timestamp": NOW}}}]})
+        files[root + "other_activity/time_spent_on_instagram.json"] = json.dumps({"x": 1})
+        files[root + "other_activity/surveys.json"] = json.dumps({"x": 2})
+        close_real = [uniq_nb[9]]
+        cf = json.loads(files[base + "close_friends.json"]); cf["relationships_close_friends"].append({"title": "", "string_list_data": [{"href": "https://www.instagram.com/" + close_real[0], "value": close_real[0], "timestamp": NOW}]})
+        files[base + "close_friends.json"] = json.dumps(cf)
     files[base.replace('connections/followers_and_following/', '') + "personal_information/personal_information/personal_information.json"] = json.dumps({"profile_user": [{"string_map_data": {"Username": {"value": "testuser"}}}]})
     if big_noise: files["media/posts/202601/huge.bin"] = os.urandom(3_000_000)
     with zipfile.ZipFile(f"{out}/{tag}.zip", 'w', zipfile.ZIP_DEFLATED) as z:
         for k, v in files.items(): z.writestr(k, v)
     truth = dict(followers=sorted(u for u, _ in followers), following=sorted(u for u, _ in following), mutual=sorted(mutual), notback=sorted(notback), fans=sorted(fans), pending=sorted(u for u, _ in pending), unfollowed=sorted(u for u, _ in unf),
-                 times={u: t for u, t in following}, ftimes={u: t for u, t in followers}, act=act)
+                 times={u: t for u, t in following}, ftimes={u: t for u, t in followers}, act=act, close=close_real)
     json.dump(truth, open(f"{out}/{tag}.truth.json", 'w'))
     return files, truth, base
 files, truth, base = build(640, 137, 212, 'typical', big_noise=True, with_act=True)

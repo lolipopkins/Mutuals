@@ -8,7 +8,7 @@ It reads the official **Export your information** download from Instagram on you
 - who follows you that you don't follow back
 - mutuals, full followers and following lists, pending follow requests
 - changes between imports (gained and lost followers, your own follows and unfollows)
-- recommended unfollows, chosen by your own preferences: follow-back, how long ago you followed, and your own likes and comments on their posts if you include those in the export
+- recommended unfollows, chosen by your own preferences: follow-back, how long ago you followed, and your own interactions with each account (likes, comments, story reactions, saves, profile searches, and message counts for chats that can be matched to a username) if you include those in the export. Message text is never stored
 
 It never asks for your Instagram password and never logs in to Instagram. By default it makes no network requests except to load its own files.
 
@@ -17,7 +17,7 @@ Optional: **Profile photos** (off by default, under More) asks [unavatar.io](htt
 ## Using it
 
 1. Open the site in Safari on your iPhone and add it to your Home Screen (Share, then Add to Home Screen). Do this first: the Home Screen app keeps its own data.
-2. In Instagram: profile, menu, Accounts Center, Your information and permissions, Export your information, Create export, Export to device. Tick **Followers and following** (add **Likes** and **Comments** if you want unfollow recommendations), set **Date range** to **All time** and **Format** to **JSON**.
+2. In Instagram: profile, menu, Accounts Center, Your information and permissions, Export your information, Create export, Export to device. Tick **Followers and following** (add **Likes**, **Comments**, **Story interactions** and **Messages** if you want unfollow recommendations), set **Date range** to **All time** and **Format** to **JSON**.
 3. Download the ZIP when Instagram emails you and save it to Files.
 4. In Mutuals tap **Import export** and pick the ZIP.
 

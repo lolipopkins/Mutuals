@@ -1,6 +1,6 @@
 import { store } from './store.js';
 import { listZip, readEntry } from './zip.js';
-import { parseExport, isWanted } from './parse.js';
+import { parseExport, isWanted, threadKey, plainKey } from './parse.js';
 import { guessType } from './guess.js';
 import { Photos } from './photos.js';
 import { Known } from './known.js';
@@ -79,13 +79,14 @@ function build() {
   const snap = S.snap;
   S.P = P; S.L = null; S.pending = [];
   if (!snap) return;
-  const act = snap.act || {};
+  const act = snap.act || {}, close = new Set(snap.close || []);
   for (const [u, t] of snap.following) P.set(u, { u, out: true, in: false, to: t, ti: 0, x: act[u] || null });
   for (const [u, t] of snap.followers) {
     const p = P.get(u);
     if (p) { p.in = true; p.ti = t; } else P.set(u, { u, out: false, in: true, to: 0, ti: t });
   }
   const all = [...P.values()];
+  for (const p of all) if (close.has(p.u)) p.cf = true;
   S.L = {
     following: all.filter(p => p.out), followers: all.filter(p => p.in),
     mutual: all.filter(p => p.out && p.in), notback: all.filter(p => p.out && !p.in),
@@ -105,15 +106,16 @@ const TYPE_LOOKS = { business: 'a business or brand', creator: 'a creator or art
 const typeOf = p => { if (p.g === undefined) p.g = guessType(p.u); return p.g; };
 const typeKey = p => { if (Known.get(p.u)) return 'known'; const g = typeOf(p); return g ? g.type : 'none'; };
 // How many times you liked, commented on, reacted to a story of, or saved a post from this account.
-const interCount = p => (p.x ? p.x[0] + p.x[1] + p.x[2] + p.x[3] : 0);
-const interParts = p => [[0, 'like', 'likes'], [1, 'comment', 'comments'], [2, 'story reaction', 'story reactions'], [3, 'save', 'saves']]
+const interCount = p => (p.x ? p.x[0] + p.x[1] + p.x[2] + p.x[3] + (p.x[5] || 0) + (p.x[6] || 0) : 0);
+const interParts = p => [[0, 'like', 'likes'], [1, 'comment', 'comments'], [2, 'story reaction', 'story reactions'], [3, 'save', 'saves'], [5, 'message', 'messages'], [6, 'profile search', 'profile searches']]
   .filter(([i]) => p.x && p.x[i]).map(([i, one, many]) => plural(p.x[i], one, many)).join(', ');
 function interLine(p) {
   if (!hasAct() || !p.out) return '';
   const n = interCount(p);
   return n ? `<p class="card-inter">You interacted with this account ${n === 1 ? 'once' : fmt(n) + ' times'}<small>${esc(interParts(p))}${p.x[4] ? `, latest ${esc(monthSec(p.x[4]))}` : ''}</small></p>`
-    : `<p class="card-inter">You've never interacted with this account<small>No likes, comments, story reactions or saves in your export</small></p>`;
+    : `<p class="card-inter">You've never interacted with this account<small>Nothing from you toward them in your export</small></p>`;
 }
+const closeLine = p => (p.cf ? `<p class="card-known">On your Close Friends or Favorites list<small>From your export</small></p>` : '');
 function knownLine(p) {
   const k = Known.get(p.u);
   return k ? `<p class="card-known">${esc(k[0] || 'Listed on Wikidata')}<small>${esc(k[1] ? k[1] + '. ' : '')}From Wikidata</small></p>` : '';
@@ -148,7 +150,7 @@ function recList() {
   const ageCut = r.age === 'any' ? Infinity : at - (+r.age) * month;
   const quietCut = r.quiet === 'never' || r.quiet === 'off' ? 0 : at - (+r.quiet) * month;
   const list = (r.scope === 'all' ? S.L.following : S.L.notback).filter(p => {
-    if (isKept(p.u) || markOf(p.u)) return false;
+    if (isKept(p.u) || markOf(p.u) || p.cf) return false;
     if (r.skip.length && r.skip.includes(typeKey(p))) return false;
     if (p.to && p.to > ageCut) return false;
     if (act && r.quiet !== 'off' && p.x && (r.quiet === 'never' || p.x[4] >= quietCut)) return false;
@@ -160,13 +162,13 @@ function recList() {
 }
 function whyList(p) {
   const why = [p.in ? 'Follows you back' : 'Doesn\'t follow you back'];
-  if (hasAct()) why.push(p.x ? `Your last like or comment was ${monthSec(p.x[4]) || 'undated'}` : 'No likes or comments from you');
+  if (hasAct()) why.push(p.x ? `You last interacted ${monthSec(p.x[4]) || 'at an unknown date'}` : 'No interactions from you');
   if (p.to) why.push(`You followed ${monthSec(p.to)}`);
   return why;
 }
 function recSummary() {
   const r = S.rec, parts = [r.scope === 'all' ? 'Everyone you follow' : 'Not following you back'];
-  if (hasAct() && r.quiet !== 'off') parts.push(r.quiet === 'never' ? 'no likes or comments ever' : `no likes or comments in ${r.quiet === '12' ? 'a year' : r.quiet + ' months'}`);
+  if (hasAct() && r.quiet !== 'off') parts.push(r.quiet === 'never' ? 'no interactions ever' : `no interactions in ${r.quiet === '12' ? 'a year' : r.quiet + ' months'}`);
   if (r.age !== 'any') parts.push(`followed over ${r.age === '1' ? 'a month' : r.age === '12' ? 'a year' : r.age + ' months'} ago`);
   if (r.skip.length) parts.push(`leaving out ${r.skip.map(k => (k === 'known' ? 'well-known accounts' : TYPE_NAME[k].toLowerCase() + ' guesses')).join(', ')}`);
   return parts.join(', ');
@@ -180,23 +182,24 @@ function activeQueue() {
 function recPrefs() {
   const r = S.rec, act = hasAct(), n = recList().length, t = S.snap.actTotals || {};
   const opt = (name, val, label) => `<button class="chip${r[name] === val ? ' on' : ''}" data-act="rec-set" data-name="${name}" data-value="${val}" aria-pressed="${r[name] === val}">${label}</button>`;
-  const found = [['likes', 'like', 'likes'], ['comments', 'comment', 'comments'], ['stories', 'story reaction', 'story reactions'], ['saved', 'save', 'saves']]
+  const kinds = S.snap.actKinds || [];
+  const found = [['likes', 'like', 'likes'], ['comments', 'comment', 'comments'], ['stories', 'story reaction', 'story reactions'], ['saved', 'save', 'saves'], ['messages', 'message', 'messages'], ['searches', 'profile search', 'profile searches']]
     .filter(([k]) => t[k]).map(([k, one, many]) => plural(t[k], one, many)).join(', ');
   return `<div class="result recprefs">
     <h2>Who should Mutuals recommend?</h2>
     <p>Pick what makes an account worth unfollowing. This only builds the list. You still unfollow in Instagram, one account at a time.</p>
     <h3>Look at</h3>
     <div class="optrow">${opt('scope', 'notback', 'Accounts that don\'t follow me back')}${opt('scope', 'all', 'Everyone I follow')}</div>
-    <h3>My likes and comments on their posts</h3>
+    <h3>My interactions with them</h3>
     ${act ? `<div class="optrow">${opt('quiet', 'never', 'None, ever')}${opt('quiet', '12', 'None in a year')}${opt('quiet', '6', 'None in 6 months')}${opt('quiet', '3', 'None in 3 months')}${opt('quiet', 'off', 'Don\'t check')}</div>
-      <p class="fine">Your export of ${esc(dateMs(S.snap.actAt || S.snap.at))} has ${found || 'no activity'} on accounts you follow. Mutuals can't see messages, story views or profile visits.</p>`
+      <p class="fine">Your export of ${esc(dateMs(S.snap.actAt || S.snap.at))} has ${found || 'no activity'} with accounts you follow. ${kinds.includes('messages') ? 'A chat only counts when its name matches the username, so some chats are missed.' : 'It has no messages, so someone you only message can still be recommended.'} Story views and profile visits aren't in any export.</p>`
     : `<div class="note inset"><p><b>Your export has no likes or comments in it.</b> Without them Mutuals can't tell who you interact with, so it goes by follow dates only.</p>
       <button class="btn" data-act="topic" data-id="recs">Add them to your next export</button></div>`}
     <h3>I followed them</h3>
     <div class="optrow">${opt('age', 'any', 'Any time')}${opt('age', '1', 'Over a month ago')}${opt('age', '6', 'Over 6 months ago')}${opt('age', '12', 'Over a year ago')}</div>
     <h3>Leave out</h3>
     <div class="optrow">${(S.settings.known === 'on' ? ['known'] : []).concat(['creator', 'business', 'fan']).map(k => `<button class="chip${r.skip.includes(k) ? ' on' : ''}" data-act="rec-skip" data-type="${k}" aria-pressed="${r.skip.includes(k)}">${k === 'known' ? 'Well-known accounts' : TYPE_NAME[k] + '? guesses'}</button>`).join('')}</div>
-    <p class="fine">Accounts you've kept are always left out.</p>
+    <p class="fine">Accounts you've kept, and anyone on your Close Friends or Favorites lists, are always left out.</p>
     <h3>When I come back from Instagram</h3>
     <div class="optrow">${opt('auto', 'ask', 'Ask what I did')}${opt('auto', 'yes', 'Assume I unfollowed')}</div>
     <button class="btn btn-primary" data-act="rec-apply">${n ? `Show ${plural(n, 'account', 'accounts')}` : 'No accounts match'}</button>
@@ -809,7 +812,7 @@ function viewReview() {
         <h2 class="card-name">@${esc(p.u)}</h2>
         ${confirming ? `<p class="card-q">Did you unfollow this account?</p>`
         : `<p class="card-meta">${p.to ? `You followed ${esc(dateSec(p.to))}` : 'Follow date not in export'}</p><p class="card-meta rel-text-${p.in ? 'both' : 'out'}">${p.in ? 'Follows you back' : 'Doesn\'t follow you back'}</p>
-           ${interLine(p)}${knownLine(p)}
+           ${interLine(p)}${closeLine(p)}${knownLine(p)}
            ${typeOf(p) && !Known.get(p.u) ? `<p class="card-guess">Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from the word "${esc(typeOf(p).word)}" in the username</small></p>` : ''}
            <button class="link" data-act="profile" data-u="${esc(p.u)}">Details</button>`}
       </article>
@@ -882,6 +885,7 @@ function viewMore() {
     <div class="group">
       <button class="cell" data-act="import"><span>Import export<small>${S.snap ? `Current lists are from ${esc(dateMs(S.snap.at))}` : 'ZIP, JSON or HTML from Instagram'}</small></span>${I.chev}</button>
       ${S.snap ? `<button class="cell" data-act="kept"><span>Kept accounts</span><b>${fmt(kept)}</b>${I.chev}</button>
+      <button class="cell" data-act="report"><span>What the last import read<small>Files used, chats matched, and what was left unread</small></span>${I.chev}</button>
       <button class="cell" data-act="backup"><span>Back up<small>Save your lists, kept accounts and history to a file</small></span>${I.chev}</button>` : ''}
       <button class="cell" data-act="import"><span>Restore a backup<small>Pick a Mutuals backup file</small></span>${I.chev}</button>
       <button class="cell danger" data-act="erase-ask"><span>Erase all data</span></button>
@@ -900,7 +904,7 @@ function viewMore() {
     <p class="fine pad">When this is on, Mutuals asks <a class="inline-link" href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a>, the free database behind Wikipedia, which accounts you follow are listed there, and shows their name and a one-line description. Wikidata sees those usernames. Only public figures, brands and organisations are listed, so most accounts won't get one.</p>
     ${s.known === 'on' ? `<p class="fine pad" id="known-status">${esc(knownStatus())}</p>` : ''}
     <p class="fine pad">${I.lock} ${store.persistent ? 'Your lists are stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
-    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.6.</p>`;
+    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.7.</p>`;
 }
 
 /* ---------- profile sheet ---------- */
@@ -915,7 +919,7 @@ function profileSheet(u) {
     ${avatar(p, 'xl')}
     <h2 class="card-name">@${esc(u)}</h2>
     <p class="relpill rel-bg-${p.pending ? 'none' : rel}">${p.pending ? 'Follow request pending' : REL_TEXT[rel]}</p>
-    ${interLine(p)}${knownLine(p)}
+    ${interLine(p)}${closeLine(p)}${knownLine(p)}
     ${mark ? `<p class="fine">You marked this account as ${mark}. Your next import confirms it.</p>` : ''}
     <a class="btn btn-primary btn-open" ${openAttrs(u)}>${I.out}Open in Instagram</a>
     ${p.out ? `<button class="btn" data-act="keep-toggle" data-u="${esc(u)}">${kept ? 'Stop keeping' : 'Keep following on purpose'}</button>` : ''}
@@ -934,8 +938,8 @@ function profileSheet(u) {
 const fail = (title, body) => Object.assign(new Error(title), { title, body });
 
 async function readFiles(fileList) {
-  const texts = [];
-  let at = 0, zipHadHtmlOnly = false, zipNames = 0;
+  const texts = [], threads = [], other = {};
+  let at = 0, zipNames = 0;
   for (const f of fileList) {
     const isZip = /\.zip$/i.test(f.name) || /zip/i.test(f.type);
     if (isZip) {
@@ -944,6 +948,18 @@ async function readFiles(fileList) {
       catch { throw fail('That file couldn\'t be opened', 'It doesn\'t look like a complete ZIP. Download the export from Instagram again and wait for the download to finish before importing.'); }
       zipNames += entries.length;
       const want = entries.filter(e => isWanted(e.name));
+      for (const e of entries) {
+        // Message threads are read later, and only the ones that can be tied to an account you follow.
+        const key = threadKey(e.name);
+        if (key) { threads.push({ file: f, entry: e, key }); continue; }
+        if (isWanted(e.name) || !/\.(json|html?)$/i.test(e.name)) continue;
+        // Everything else is only counted by folder, so the import report can say what was left unread.
+        const parts = e.name.split('/').slice(0, -1);
+        if (parts.length > 1 && /^instagram-/i.test(parts[0])) parts.shift();
+        const folder = /(^|\/)messages\//.test(e.name) ? 'messages (other than inbox chats)' : parts.slice(0, 2).join('/') || '(top level)';
+        const o = other[folder] || (other[folder] = [0, []]);
+        o[0]++; if (o[1].length < 4) o[1].push(e.name.split('/').pop());
+      }
       for (const e of want) {
         try { texts.push({ name: e.name, text: await readEntry(f, e) }); }
         catch (err) {
@@ -959,18 +975,43 @@ async function readFiles(fileList) {
       at = Math.max(at, f.lastModified || 0);
     }
   }
-  return { texts, at, zipNames };
+  return { texts, at, zipNames, threads, other };
 }
 
 async function handleFiles(fileList) {
   const files = [...fileList];
   if (!files.length) return;
-  openSheet(`<div class="importing"><h2>Reading your export</h2><p class="fine">This happens on your phone. Nothing is uploaded.</p>
+  openSheet(`<div class="importing"><h2>Reading your export</h2><p class="fine" id="imp-note">This happens on your phone. Nothing is uploaded.</p>
     <div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div></div>`, { locked: true });
   try {
     const got = await readFiles(files);
     if (got.backup) { await restoreBackup(got.backup); return; }
     const res = parseExport(got.texts);
+    res.msg = {}; res.threads = [0, 0];
+    if (got.threads && got.threads.length) {
+      // A chat is matched to an account when the chat's name, reduced to letters and digits,
+      // equals exactly one username among the people you follow or who follow you.
+      const byKey = new Map();
+      for (const [u] of res.following.concat(res.followers)) { const k = plainKey(u); byKey.set(k, byKey.has(k) && byKey.get(k) !== u ? null : u); }
+      const folders = new Set(got.threads.map(t => t.entry.name.replace(/\/[^/]+$/, '')));
+      const mine = got.threads.filter(t => byKey.get(t.key));
+      const counted = new Set();
+      res.actSeen.push('messages');
+      const note = $('#imp-note');
+      let i = 0;
+      for (const t of mine) {
+        if (note && i++ % 10 === 0) note.textContent = `Reading your chats, ${i} of ${mine.length}. Message text is never kept.`;
+        let data;
+        try { data = JSON.parse(await readEntry(t.file, t.entry)); } catch { continue; }
+        if (!data || !Array.isArray(data.messages) || (Array.isArray(data.participants) && data.participants.length > 2)) continue;
+        const u = byKey.get(t.key), m = res.msg[u] || (res.msg[u] = [0, 0]);
+        counted.add(t.entry.name.replace(/\/[^/]+$/, ''));
+        m[0] += data.messages.length;
+        for (const x of data.messages) { const ts = Math.floor((x && x.timestamp_ms) / 1000) || 0; if (ts > m[1]) m[1] = ts; }
+      }
+      res.threads = [counted.size, folders.size];
+    }
+    res.other = got.other || {};
     const { followers, following, seen } = res;
     if (!seen.followers && !seen.following) {
       throw fail('No followers or following lists in that file',
@@ -992,7 +1033,7 @@ async function handleFiles(fileList) {
       <div class="totals"><div><b>${fmt(followers.length)}</b><span>followers</span></div><div><b>${fmt(following.length)}</b><span>following</span></div></div>
       <p>Compare them with the numbers on your Instagram profile. A difference of a few accounts is normal.</p>
       ${undated ? '<p class="fine">Dates couldn\'t be read from this HTML export. Lists still work. Choose JSON next time to get follow dates.</p>' : ''}
-      ${res.actSeen.length ? `<p class="fine">Also found your ${res.actSeen.map(k => ({ likes: 'likes', comments: 'comments', stories: 'story reactions', saved: 'saved posts' }[k])).join(', ')}. Mutuals uses them to recommend who to unfollow.</p>` : ''}
+      ${res.actSeen.length ? `<p class="fine">Also found your ${res.actSeen.map(k => ({ likes: 'likes', comments: 'comments', stories: 'story reactions', saved: 'saved posts', searches: 'profile searches', messages: 'messages' }[k])).join(', ')}. Mutuals uses them to recommend who to unfollow.</p>` : ''}
       <button class="btn btn-primary" data-act="import-commit">Looks right</button>
       <button class="btn" data-act="import-low">The numbers are much lower</button>
     </div>`, { locked: true });
@@ -1027,18 +1068,28 @@ async function commitImport() {
   at = Math.min(Math.max(at, newest), now);
   const snap = { at, importedAt: now, followers: res.followers, following: res.following, pending: res.pending, unfollowed: res.unfollowed };
   const prev = S.snap;
+  snap.close = res.close || [];
+  snap.report = { used: res.used.slice(0, 60), threads: res.threads || [0, 0], other: Object.entries(res.other || {}).map(([f, [n, names]]) => [f, n, names]).sort((a, b) => b[1] - a[1]).slice(0, 30) };
   if (res.actSeen && res.actSeen.length) {
     // Count your likes, comments, story reactions and saves per account you follow or who follows you.
     const known = new Set(res.following.map(p => p[0]).concat(res.followers.map(p => p[0])));
+    // Per account: [likes, comments, story reactions, saves, time of the latest, messages, profile searches]
     const act = {}, totals = {};
-    ['likes', 'comments', 'stories', 'saved'].forEach((kind, i) => {
-      for (const [u, t] of res.act[kind]) {
+    const slot = u => act[u] || (act[u] = [0, 0, 0, 0, 0, 0, 0]);
+    [['likes', 0], ['comments', 1], ['stories', 2], ['saved', 3], ['searches', 6]].forEach(([kind, i]) => {
+      for (const [u, t] of res.act[kind] || []) {
         if (!known.has(u)) continue;
-        const a = act[u] || (act[u] = [0, 0, 0, 0, 0]);
+        const a = slot(u);
         a[i]++; if (t > a[4]) a[4] = t;
         totals[kind] = (totals[kind] || 0) + 1;
       }
     });
+    for (const [u, [n, t]] of Object.entries(res.msg || {})) {
+      if (!n) continue;
+      const a = slot(u);
+      a[5] += n; if (t > a[4]) a[4] = t;
+      totals.messages = (totals.messages || 0) + n;
+    }
     Object.assign(snap, { act, actKinds: res.actSeen, actTotals: totals, actAt: at });
   } else if (prev && prev.act) {
     // This export has no activity in it: keep what the last one told us.
@@ -1302,6 +1353,24 @@ const A = {
     haptic(); render();
   },
   'photos-clear': async () => { await Photos.clear(); render(); toast('Saved photos deleted.'); },
+  report: () => {
+    const r = S.snap && S.snap.report;
+    if (!r) { openSheet(`<div class="result"><h2>No details for this import</h2><p>Import your export again and the list of files it read will appear here.</p><button class="btn btn-primary" data-act="import">Import export</button></div>`); return; }
+    const names = { followers: 'followers', following: 'following', pending: 'pending requests', unfollowed: 'recently unfollowed', close: 'close friends and favorites', likes: 'likes', comments: 'comments', stories: 'story reactions', saved: 'saves', searches: 'profile searches' };
+    openSheet(`<article class="topic"><h2>What the last import read</h2>
+      <h3>Used</h3>
+      <ul class="plain tight">${r.used.map(f => `<li><b>${esc(f.name)}</b>: ${plural(f.count, 'record', 'records')} as ${names[f.kind] || esc(f.kind)}</li>`).join('')}
+      ${r.threads[1] ? `<li><b>Chats</b>: ${fmt(r.threads[0])} of ${fmt(r.threads[1])} matched to an account you follow. Only message counts and dates are kept, never the text.</li>` : ''}</ul>
+      <h3>Not used</h3>
+      ${r.other.length ? `<ul class="plain tight">${r.other.map(([folder, n, names]) => `<li>${esc(folder)}: ${plural(n, 'file', 'files')}${names && names.length ? `<small>${esc(names.join(', '))}${n > names.length ? ', and more' : ''}</small>` : ''}</li>`).join('')}</ul>
+      <p class="fine">Mutuals doesn't read these yet. If one of them should count, copy this list and send it to whoever set Mutuals up for you.</p>` : '<p>Nothing else was in the export.</p>'}
+      <button class="btn" data-act="report-copy">Copy this list</button></article>`, { tall: true });
+  },
+  'report-copy': async () => {
+    const r = S.snap.report;
+    const text = ['Mutuals import report', 'Used:'].concat(r.used.map(f => `  ${f.name}: ${f.count} (${f.kind})`), [`Chats matched: ${r.threads[0]} of ${r.threads[1]}`, 'Not used:'], r.other.map(([f, n, names]) => `  ${f}: ${n} files${names && names.length ? ' (' + names.join(', ') + ')' : ''}`)).join('\n');
+    try { await navigator.clipboard.writeText(text); toast('List copied.'); } catch { toast('Copy isn\'t available here. Take a screenshot instead.'); }
+  },
   backup: () => backup(),
   'erase-ask': () => openSheet(`<div class="result"><h2>Erase everything in Mutuals?</h2>
     <p>This removes your imported lists, kept accounts, marks and history from this device. It can't be undone. Your Instagram account isn't affected.</p>

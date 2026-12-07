@@ -3,7 +3,7 @@ export const EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permiss
 
 // The three choices that matter. Shown large right before Instagram covers the screen.
 export const REMEMBER = [
-  ['Customize information', '"Followers and following"', 'Add "Likes" and "Comments" too if you want unfollow recommendations'],
+  ['Customize information', '"Followers and following"', 'For unfollow recommendations also tick Likes, Comments, Story interactions and Messages'],
   ['Date range', 'All time'],
   ['Format', 'JSON'],
 ];
@@ -11,7 +11,7 @@ export const REMEMBER = [
 // What to tap once Instagram's export page is open.
 export const REQUEST_STEPS = [
   'Tap <b>Create export</b>, choose your Instagram profile, then <b>Export to device</b>.',
-  'Tap <b>Customize information</b>. Clear everything, then tick <b>Followers and following</b>. For unfollow recommendations, also tick <b>Likes</b> and <b>Comments</b>.',
+  'Tap <b>Customize information</b>. Clear everything, then tick <b>Followers and following</b>. For unfollow recommendations, also tick <b>Likes</b>, <b>Comments</b>, <b>Story interactions</b> and <b>Messages</b>.',
   'Set <b>Date range</b> to <b>All time</b>. Anything shorter leaves people out.',
   'Set <b>Format</b> to <b>JSON</b>.',
   'Tap <b>Start export</b>.',
@@ -26,7 +26,7 @@ export const STEPS_TEXT = [
   'Where: Instagram profile > menu > Accounts Center > Your information and permissions > Export your information',
   '',
   '1. Create export > choose your profile > Export to device',
-  '2. Customize information: clear everything, tick "Followers and following" (plus "Likes" and "Comments" for unfollow recommendations)',
+  '2. Customize information: clear everything, tick "Followers and following" (plus "Likes", "Comments", "Story interactions" and "Messages" for unfollow recommendations)',
   '3. Date range: All time',
   '4. Format: JSON',
   '5. Start export',
@@ -124,7 +124,7 @@ export const TOPICS = [
       <h3>Add likes and comments to your export</h3>
       <ol class="steps">
         <li>Request a new export the usual way.</li>
-        <li>Under <b>Customize information</b>, tick <b>Followers and following</b>, <b>Likes</b> and <b>Comments</b>. Story interactions and Saved help too if you see them.</li>
+        <li>Under <b>Customize information</b>, tick <b>Followers and following</b>, <b>Likes</b>, <b>Comments</b>, <b>Story interactions</b> and <b>Messages</b>. <b>Saved</b> and <b>Recent searches</b> are read too if you add them.</li>
         <li>Keep <b>Date range</b> on <b>All time</b> and <b>Format</b> on <b>JSON</b>.</li>
         <li>Import the ZIP. The preferences screen then shows how much activity it found.</li>
       </ol>
@@ -135,7 +135,15 @@ export const TOPICS = [
         <li>Come back. Choose <b>Assume I unfollowed</b> in the preferences to skip the question and move straight on.</li>
         <li>Tap <b>Keep</b> on anyone you'd rather not lose. They never come back in recommendations.</li>
       </ol>
-      <p class="fine">Mutuals can't unfollow for you or in bulk; Instagram has no official way to do that. It also can't see messages, story views or profile visits, so someone you only message can still be recommended. Check the name before you unfollow.</p>`,
+      <h3>What each category adds</h3>
+      <ul class="plain">
+        <li><b>Likes, Comments, Story interactions, Saved:</b> counted for the account whose post or story it was.</li>
+        <li><b>Messages:</b> counted when the chat's name matches the username. Chats under a different display name can't be tied to an account, so they're missed. Only counts and dates are kept, never the text. Messages make the download much bigger because Instagram includes the photos and videos.</li>
+        <li><b>Recent searches:</b> accounts you looked up.</li>
+        <li><b>Close Friends and Favorites:</b> part of Followers and following. Anyone on them is never recommended.</li>
+      </ul>
+      <p>After importing, <b>More</b>, <b>What the last import read</b> lists the files that were used and the ones that weren't.</p>
+      <p class="fine">Mutuals can't unfollow for you or in bulk; Instagram has no official way to do that. Story views and profile visits aren't in any export. Check the name before you unfollow.</p>`,
   },
   {
     id: 'history', title: 'See who unfollowed you',

@@ -106,22 +106,34 @@ const ACT_FILES = [
   [/^post_comments/, 'comments'], [/^reels_comments/, 'comments'],
   [/^saved_posts/, 'saved'],
   [/^story_likes/, 'stories'], [/^(polls|emoji_sliders|questions|quizzes|countdowns)/, 'stories', /stor/],
+  [/^(account|profile|user)[a-z_ ]*search/, 'searches'],
 ];
 export function actKind(path) {
-  const lower = path.toLowerCase(), base = lower.split('/').pop();
+  const lower = path.toLowerCase(), base = lower.split('/').pop(), dir = lower.slice(0, -base.length);
   if (!/\.json$/.test(base)) return null;
-  for (const [re, kind, folder] of ACT_FILES) if (re.test(base) && (!folder || folder.test(lower.slice(0, -base.length)))) return kind;
+  for (const [re, kind, folder] of ACT_FILES) if (re.test(base) && (!folder || folder.test(dir))) return kind;
+  // File names drift between export versions, so the folder also counts.
+  if (/story_(sticker_)?interactions\//.test(dir)) return 'stories';
   return null;
+}
+
+// Direct message threads live at messages/inbox/<chat name>_<id>/message_N.json.
+// Returns the chat name reduced to letters and digits, or null for any other path.
+export const plainKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+export function threadKey(path) {
+  const m = path.match(/(?:^|\/)messages\/inbox\/([^/]+)\/message_\d+\.json$/i);
+  if (!m) return null;
+  return plainKey(m[1].replace(/_\d+$/, '')) || null;
 }
 
 export function isWanted(path) {
   const base = path.split('/').pop().toLowerCase();
   if (!/\.(json|html?)$/.test(base)) return false;
   if (/hashtag/.test(base)) return false;
-  return /^(followers|following|pending_follow_requests|recently_unfollowed)/.test(base) || !!actKind(path);
+  return /^(followers|following|pending_follow_requests|recently_unfollowed|close_friends)/.test(base) || /favorit/.test(base) || !!actKind(path);
 }
 
-const OWNER = /owner|user ?name|author/i;
+const OWNER = /owner|user ?name|author/i, SEARCHED = /owner|user ?name|author|search/i;
 function latest(node, depth) {
   if (!node || typeof node !== 'object' || depth > 6) return 0;
   let m = Array.isArray(node) ? 0 : num(node.timestamp);
@@ -130,25 +142,26 @@ function latest(node, depth) {
 }
 // Each record names the account whose post, comment or story you reacted to.
 // The name sits in `title`, or under a key such as "Media Owner", depending on the file and year.
-function walkAct(node, out, depth) {
+function walkAct(node, out, depth, key = OWNER) {
   if (!node || depth > 8) return;
-  if (Array.isArray(node)) { for (const n of node) walkAct(n, out, depth + 1); return; }
+  if (Array.isArray(node)) { for (const n of node) walkAct(n, out, depth + 1, key); return; }
   if (typeof node !== 'object') return;
   if ('string_list_data' in node || 'string_map_data' in node || 'label_values' in node) {
     let u = normUser(node.title);
     const map = node.string_map_data;
-    if (!u && map && typeof map === 'object') for (const k in map) if (OWNER.test(k) && map[k]) u = u || normUser(map[k].value);
-    if (!u && Array.isArray(node.label_values)) for (const lv of node.label_values) if (lv && OWNER.test(lv.label || '')) u = u || normUser(lv.value) || userFromHref(lv.href);
+    if (!u && map && typeof map === 'object') for (const k in map) if (key.test(k) && map[k]) u = u || normUser(map[k].value);
+    if (!u && Array.isArray(node.label_values)) for (const lv of node.label_values) if (lv && key.test(lv.label || '')) u = u || normUser(lv.value) || userFromHref(lv.href);
     if (u) out.push([u, latest(node, 0)]);
     return;
   }
-  for (const k in node) { const v = node[k]; if (v && typeof v === 'object') walkAct(v, out, depth + 1); }
+  for (const k in node) { const v = node[k]; if (v && typeof v === 'object') walkAct(v, out, depth + 1, key); }
 }
 
 export function kindOf(name, data) {
   const base = name.split('/').pop().toLowerCase();
   if (/hashtag/.test(base)) return null;
   if (/^pending_follow_requests/.test(base)) return 'pending';
+  if (/^close_friends/.test(base) || /favorit/.test(base)) return 'close';
   if (/^recently_unfollowed/.test(base)) return 'unfollowed';
   if (/^followers(_\d+)?\b/.test(base)) return 'followers';
   if (/^following(_\d+)?\b/.test(base)) return 'following';
@@ -170,17 +183,17 @@ function dedupe(pairs) {
 
 // files: [{ name, text }]  ->  { followers, following, pending, unfollowed, used, skipped, formats }
 export function parseExport(files) {
-  const acc = { followers: [], following: [], pending: [], unfollowed: [] };
+  const acc = { followers: [], following: [], pending: [], unfollowed: [], close: [] };
   const used = [], skipped = [], formats = new Set();
   const seen = { followers: false, following: false };
-  const act = { likes: [], comments: [], stories: [], saved: [] }, actSeen = [];
+  const act = { likes: [], comments: [], stories: [], saved: [], searches: [] }, actSeen = [];
   for (const f of files) {
     const isHtml = /\.html?$/i.test(f.name) || /^\s*</.test(f.text);
     let data = null, pairs = [];
     const ak = isHtml ? null : actKind(f.name);
     if (ak) {
       try { data = JSON.parse(f.text); } catch { skipped.push(f.name); continue; }
-      walkAct(data, pairs, 0);
+      walkAct(data, pairs, 0, ak === 'searches' ? SEARCHED : OWNER);
       for (const p of pairs) act[ak].push(p);
       if (!actSeen.includes(ak)) actSeen.push(ak);
       used.push({ name: f.name.split('/').pop(), kind: ak, count: pairs.length });
@@ -201,7 +214,7 @@ export function parseExport(files) {
   }
   return {
     followers: dedupe(acc.followers), following: dedupe(acc.following),
-    pending: dedupe(acc.pending), unfollowed: dedupe(acc.unfollowed),
+    pending: dedupe(acc.pending), unfollowed: dedupe(acc.unfollowed), close: dedupe(acc.close).map(p => p[0]),
     used, skipped, seen, formats: [...formats], act, actSeen,
   };
 }

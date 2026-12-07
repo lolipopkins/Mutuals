@@ -99,7 +99,8 @@ try:
     path=d.value.path(); bk=json.load(open(path)); check('backup: file has lists and kept accounts', bk['mutualsBackup']==1 and len(bk['snap']['followers'])>800 and len(bk['tags'])>=2)
     pg.click('[data-act=erase-ask]'); pg.click('[data-act=erase]'); pg.wait_for_selector('.setup'); 
     check('erase: back to setup, storage empty', pg.evaluate("new Promise(r=>{const q=indexedDB.open('mutuals');q.onsuccess=()=>{const g=q.result.transaction('kv').objectStore('kv').count();g.onsuccess=()=>r(g.result)}})")==0 and pg.get_attribute('html','data-theme') is None)
-    pg.set_input_files('#file', path); pg.wait_for_selector('.hero'); tab(pg,'people'); pg.click('[data-filter=kept]'); pg.wait_for_timeout(100); check('restore: kept accounts back', 'Creator' in pg.inner_text('#vlist'))
+    pg.set_input_files('#file', path); pg.wait_for_selector('.hero'); tab(pg,'people'); pg.click('[data-filter=kept]'); pg.wait_for_timeout(100); tags=pg.evaluate("new Promise(r=>{const q=indexedDB.open('mutuals');q.onsuccess=()=>{const g=q.result.transaction('kv').objectStore('kv').get('tags');g.onsuccess=()=>r(JSON.stringify(g.result))}})")
+    check('restore: kept accounts and labels back', '"label":"Creator"' in tags and tags==json.dumps(bk['tags'],separators=(',',':')) and 'Kept' in pg.inner_text('#filters'), tags)
     c.close()
     # ---- installed (standalone) mode skips the install step; desktop uses web links ----
     c=ctx(b); c.add_init_script("Object.defineProperty(navigator,'standalone',{get:()=>true})"); pg=page_for(c,errors); check('standalone: 3 setup steps', pg.locator('.setup-step').count()==3 and 'Ask Instagram' in pg.inner_text('.setup-step.open')); c.close()

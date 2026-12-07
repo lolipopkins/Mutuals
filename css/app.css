@@ -97,6 +97,8 @@ svg { display: block; }
 .steps li { counter-increment: s; position: relative; padding-left: 34px; font-size: 15px; line-height: 1.4; color: var(--ink); }
 .steps li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 22px; height: 22px; border-radius: 50%; background: var(--fill2); font: 700 12px/22px var(--round); text-align: center; }
 .steps b, .plain b, .topic p b { font-weight: 650; }
+.plain.tight { gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.plain.tight small { display: block; color: var(--ink2); font-size: 12.5px; }
 .plain { padding: 0; list-style: none; display: grid; gap: 12px; margin: 12px 0 16px; font-size: 15px; line-height: 1.42; }
 
 /* first-run setup */
