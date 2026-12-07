@@ -99,11 +99,50 @@ function parseHtml(text) {
   return out;
 }
 
+// Your own activity toward other accounts: used only to recommend who to unfollow.
+// [file name pattern, kind, folder the file must sit in when the name alone is ambiguous]
+const ACT_FILES = [
+  [/^liked_posts/, 'likes'], [/^liked_comments/, 'likes'],
+  [/^post_comments/, 'comments'], [/^reels_comments/, 'comments'],
+  [/^saved_posts/, 'saved'],
+  [/^story_likes/, 'stories'], [/^(polls|emoji_sliders|questions|quizzes|countdowns)/, 'stories', /stor/],
+];
+export function actKind(path) {
+  const lower = path.toLowerCase(), base = lower.split('/').pop();
+  if (!/\.json$/.test(base)) return null;
+  for (const [re, kind, folder] of ACT_FILES) if (re.test(base) && (!folder || folder.test(lower.slice(0, -base.length)))) return kind;
+  return null;
+}
+
 export function isWanted(path) {
   const base = path.split('/').pop().toLowerCase();
   if (!/\.(json|html?)$/.test(base)) return false;
   if (/hashtag/.test(base)) return false;
-  return /^(followers|following|pending_follow_requests|recently_unfollowed)/.test(base);
+  return /^(followers|following|pending_follow_requests|recently_unfollowed)/.test(base) || !!actKind(path);
+}
+
+const OWNER = /owner|user ?name|author/i;
+function latest(node, depth) {
+  if (!node || typeof node !== 'object' || depth > 6) return 0;
+  let m = Array.isArray(node) ? 0 : num(node.timestamp);
+  for (const k in node) { const v = node[k]; if (v && typeof v === 'object') m = Math.max(m, latest(v, depth + 1)); }
+  return m;
+}
+// Each record names the account whose post, comment or story you reacted to.
+// The name sits in `title`, or under a key such as "Media Owner", depending on the file and year.
+function walkAct(node, out, depth) {
+  if (!node || depth > 8) return;
+  if (Array.isArray(node)) { for (const n of node) walkAct(n, out, depth + 1); return; }
+  if (typeof node !== 'object') return;
+  if ('string_list_data' in node || 'string_map_data' in node || 'label_values' in node) {
+    let u = normUser(node.title);
+    const map = node.string_map_data;
+    if (!u && map && typeof map === 'object') for (const k in map) if (OWNER.test(k) && map[k]) u = u || normUser(map[k].value);
+    if (!u && Array.isArray(node.label_values)) for (const lv of node.label_values) if (lv && OWNER.test(lv.label || '')) u = u || normUser(lv.value) || userFromHref(lv.href);
+    if (u) out.push([u, latest(node, 0)]);
+    return;
+  }
+  for (const k in node) { const v = node[k]; if (v && typeof v === 'object') walkAct(v, out, depth + 1); }
 }
 
 export function kindOf(name, data) {
@@ -134,9 +173,19 @@ export function parseExport(files) {
   const acc = { followers: [], following: [], pending: [], unfollowed: [] };
   const used = [], skipped = [], formats = new Set();
   const seen = { followers: false, following: false };
+  const act = { likes: [], comments: [], stories: [], saved: [] }, actSeen = [];
   for (const f of files) {
     const isHtml = /\.html?$/i.test(f.name) || /^\s*</.test(f.text);
     let data = null, pairs = [];
+    const ak = isHtml ? null : actKind(f.name);
+    if (ak) {
+      try { data = JSON.parse(f.text); } catch { skipped.push(f.name); continue; }
+      walkAct(data, pairs, 0);
+      for (const p of pairs) act[ak].push(p);
+      if (!actSeen.includes(ak)) actSeen.push(ak);
+      used.push({ name: f.name.split('/').pop(), kind: ak, count: pairs.length });
+      continue;
+    }
     if (isHtml) {
       pairs = parseHtml(f.text);
     } else {
@@ -153,6 +202,6 @@ export function parseExport(files) {
   return {
     followers: dedupe(acc.followers), following: dedupe(acc.following),
     pending: dedupe(acc.pending), unfollowed: dedupe(acc.unfollowed),
-    used, skipped, seen, formats: [...formats],
+    used, skipped, seen, formats: [...formats], act, actSeen,
   };
 }

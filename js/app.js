@@ -58,10 +58,11 @@ const S = {
   tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' },
   settings: { theme: 'auto', open: 'app', photos: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
   history: [], changes: [],
+  rec: { scope: 'notback', quiet: '12', age: '1', skip: [], auto: 'ask' }, reviewMode: 'all',
   pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null },
   undo: [], awaiting: null, confirmU: null, pendingImport: null, vennSeen: false,
 };
-const KEYS = ['snap', 'tags', 'marks', 'queue', 'settings', 'guide', 'history', 'changes'];
+const KEYS = ['snap', 'tags', 'marks', 'queue', 'settings', 'guide', 'history', 'changes', 'rec'];
 const save = (...keys) => Promise.all(keys.map(k => store.set(k, S[k])));
 
 async function load() {
@@ -77,7 +78,8 @@ function build() {
   const snap = S.snap;
   S.P = P; S.L = null; S.pending = [];
   if (!snap) return;
-  for (const [u, t] of snap.following) P.set(u, { u, out: true, in: false, to: t, ti: 0 });
+  const act = snap.act || {};
+  for (const [u, t] of snap.following) P.set(u, { u, out: true, in: false, to: t, ti: 0, x: act[u] || null });
   for (const [u, t] of snap.followers) {
     const p = P.get(u);
     if (p) { p.in = true; p.ti = t; } else P.set(u, { u, out: false, in: true, to: 0, ti: t });
@@ -102,6 +104,75 @@ const TYPE_LOOKS = { business: 'a business or brand', creator: 'a creator or art
 const typeOf = p => { if (p.g === undefined) p.g = guessType(p.u); return p.g; };
 const typeKey = p => { const g = typeOf(p); return g ? g.type : 'none'; };
 const toReview = () => (S.L ? S.L.notback.filter(p => !isKept(p.u) && !markOf(p.u)) : []);
+
+/* ---------- recommended unfollows ---------- */
+// p.x = [likes, comments, story reactions, saves, time of the latest one], from your own export.
+const hasAct = () => !!(S.snap && S.snap.actKinds && S.snap.actKinds.length);
+function recList() {
+  if (!S.L) return [];
+  const r = S.rec, at = S.snap.at / 1000, month = 30 * 86400, act = hasAct();
+  const ageCut = r.age === 'any' ? Infinity : at - (+r.age) * month;
+  const quietCut = r.quiet === 'never' || r.quiet === 'off' ? 0 : at - (+r.quiet) * month;
+  const list = (r.scope === 'all' ? S.L.following : S.L.notback).filter(p => {
+    if (isKept(p.u) || markOf(p.u)) return false;
+    if (r.skip.length && r.skip.includes(typeKey(p))) return false;
+    if (p.to && p.to > ageCut) return false;
+    if (act && r.quiet !== 'off' && p.x && (r.quiet === 'never' || p.x[4] >= quietCut)) return false;
+    return true;
+  });
+  // Least contact first, then the longest-standing follows.
+  list.sort((a, b) => (a.x ? a.x[4] : 0) - (b.x ? b.x[4] : 0) || (a.to || 0) - (b.to || 0) || (a.u < b.u ? -1 : 1));
+  return list;
+}
+function whyList(p) {
+  const why = [p.in ? 'Follows you back' : 'Doesn\'t follow you back'];
+  if (hasAct()) why.push(p.x ? `Your last like or comment was ${monthSec(p.x[4]) || 'undated'}` : 'No likes or comments from you');
+  if (p.to) why.push(`You followed ${monthSec(p.to)}`);
+  return why;
+}
+function recSummary() {
+  const r = S.rec, parts = [r.scope === 'all' ? 'Everyone you follow' : 'Not following you back'];
+  if (hasAct() && r.quiet !== 'off') parts.push(r.quiet === 'never' ? 'no likes or comments ever' : `no likes or comments in ${r.quiet === '12' ? 'a year' : r.quiet + ' months'}`);
+  if (r.age !== 'any') parts.push(`followed over ${r.age === '1' ? 'a month' : r.age === '12' ? 'a year' : r.age + ' months'} ago`);
+  if (r.skip.length) parts.push(`without ${r.skip.map(k => TYPE_NAME[k].toLowerCase()).join(', ')} guesses`);
+  return parts.join(', ');
+}
+function activeQueue() {
+  if (S.reviewMode !== 'rec') return queueList();
+  const list = recList();
+  const sk = new Map(S.queue.skipped.map((u, i) => [u, i]));
+  return list.filter(p => !sk.has(p.u)).concat(list.filter(p => sk.has(p.u)).sort((a, b) => sk.get(a.u) - sk.get(b.u)));
+}
+function recPrefs() {
+  const r = S.rec, act = hasAct(), n = recList().length, t = S.snap.actTotals || {};
+  const opt = (name, val, label) => `<button class="chip${r[name] === val ? ' on' : ''}" data-act="rec-set" data-name="${name}" data-value="${val}" aria-pressed="${r[name] === val}">${label}</button>`;
+  const found = [['likes', 'like', 'likes'], ['comments', 'comment', 'comments'], ['stories', 'story reaction', 'story reactions'], ['saved', 'save', 'saves']]
+    .filter(([k]) => t[k]).map(([k, one, many]) => plural(t[k], one, many)).join(', ');
+  return `<div class="result recprefs">
+    <h2>Who should Mutuals recommend?</h2>
+    <p>Pick what makes an account worth unfollowing. This only builds the list. You still unfollow in Instagram, one account at a time.</p>
+    <h3>Look at</h3>
+    <div class="optrow">${opt('scope', 'notback', 'Accounts that don\'t follow me back')}${opt('scope', 'all', 'Everyone I follow')}</div>
+    <h3>My likes and comments on their posts</h3>
+    ${act ? `<div class="optrow">${opt('quiet', 'never', 'None, ever')}${opt('quiet', '12', 'None in a year')}${opt('quiet', '6', 'None in 6 months')}${opt('quiet', '3', 'None in 3 months')}${opt('quiet', 'off', 'Don\'t check')}</div>
+      <p class="fine">Your export of ${esc(dateMs(S.snap.actAt || S.snap.at))} has ${found || 'no activity'} on accounts you follow. Mutuals can't see messages, story views or profile visits.</p>`
+    : `<div class="note inset"><p><b>Your export has no likes or comments in it.</b> Without them Mutuals can't tell who you interact with, so it goes by follow dates only.</p>
+      <button class="btn" data-act="topic" data-id="recs">Add them to your next export</button></div>`}
+    <h3>I followed them</h3>
+    <div class="optrow">${opt('age', 'any', 'Any time')}${opt('age', '1', 'Over a month ago')}${opt('age', '6', 'Over 6 months ago')}${opt('age', '12', 'Over a year ago')}</div>
+    <h3>Leave out</h3>
+    <div class="optrow">${['creator', 'business', 'fan'].map(k => `<button class="chip${r.skip.includes(k) ? ' on' : ''}" data-act="rec-skip" data-type="${k}" aria-pressed="${r.skip.includes(k)}">${TYPE_NAME[k]}? guesses</button>`).join('')}</div>
+    <p class="fine">Accounts you've kept are always left out.</p>
+    <h3>When I come back from Instagram</h3>
+    <div class="optrow">${opt('auto', 'ask', 'Ask what I did')}${opt('auto', 'yes', 'Assume I unfollowed')}</div>
+    <button class="btn btn-primary" data-act="rec-apply">${n ? `Show ${plural(n, 'account', 'accounts')}` : 'No accounts match'}</button>
+  </div>`;
+}
+function openRec() {
+  S.tab = 'review'; S.reviewMode = 'rec'; S.confirmU = null;
+  render(true);
+  openSheet(recPrefs(), { tall: true });
+}
 
 function queueList() {
   const list = toReview();
@@ -234,7 +305,17 @@ function askOutcome(u) {
   const rel = relOf(p);
   if (markOf(u) || p.gone || p.pending) return;
   if (rel === 'out' && !isKept(u)) {
-    if (S.tab === 'review') { const q = queueList(); if (q[0] && q[0].u === u) { S.confirmU = u; render(); return; } }
+    if (S.tab === 'review') {
+      const q = activeQueue();
+      if (q[0] && q[0].u === u) {
+        if (S.reviewMode === 'rec' && S.rec.auto === 'yes') {
+          setMark(u, 'unfollowed'); haptic(); render();
+          toast(`Marked @${u} as unfollowed`, { action: 'Undo', onAction: () => { undo(); render(); } });
+          return;
+        }
+        S.confirmU = u; render(); return;
+      }
+    }
     openSheet(`<div class="ask">
       ${avatar(p, 'lg')}
       <h2>Did you unfollow @${esc(u)}?</h2>
@@ -261,7 +342,7 @@ function exportSheet(back) {
   openSheet(`<div class="result">
     <h2>${back ? 'Did you start the export?' : 'Three settings to remember'}</h2>
     <p>${back ? 'Check that you picked these three. If not, go back and create a new export.' : 'Instagram will cover this screen. These are the only choices that matter:'}</p>
-    <ol class="remember">${REMEMBER.map(([where, pick]) => `<li><span>${esc(where)}</span><b>${esc(pick)}</b></li>`).join('')}</ol>
+    <ol class="remember">${REMEMBER.map(([where, pick, extra]) => `<li><span>${esc(where)}</span><b>${esc(pick)}</b>${extra ? `<small>${esc(extra)}</small>` : ''}</li>`).join('')}</ol>
     <p class="fine">${back ? 'Instagram emails you when the file is ready, usually within a few minutes.' : 'To reach them, tap <b>Create export</b>, then <b>Export to device</b>. You can switch back to Mutuals at any time and this list will still be here.'}</p>
     ${back ? done + open : open + done}
     <button class="btn btn-quiet" data-act="copy-steps">Copy all the steps</button>
@@ -319,7 +400,7 @@ function photoStatus() {
 // Photos for the accounts about to be reviewed come first.
 function wantReviewPhotos() {
   if (S.settings.photos !== 'on' || !S.L || !S.guide.swipeTip) return;
-  Photos.want(queueList().slice(0, Photos.LIMIT).map(p => p.u));
+  Photos.want(activeQueue().slice(0, Photos.LIMIT).map(p => p.u));
 }
 const header = (title, sub = '') => `<header class="lt"><h1>${esc(title)}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</header>`;
 const stepList = items => `<ol class="steps">${items.map(s => `<li>${s}</li>`).join('')}</ol>`;
@@ -478,6 +559,9 @@ function viewHome() {
       : L.notback.length ? `<section class="next"><div><h2>Review finished</h2><p>Import a fresh export to confirm your changes in Instagram.</p></div>
         <button class="btn" data-act="topic" data-id="refresh">How to refresh</button></section>` : ''}
     <div class="group">
+      <button class="cell" data-act="rec-open"><span>Recommended to unfollow<small>${hasAct() ? 'Accounts you follow but never like or comment on' : 'Chosen by your preferences'}</small></span><b>${fmt(recList().length)}</b>${I.chev}</button>
+    </div>
+    <div class="group">
       <button class="cell" data-act="list" data-seg="followers"><span>Followers</span><b>${fmt(L.followers.length)}</b>${I.chev}</button>
       <button class="cell" data-act="list" data-seg="following"><span>Following</span><b>${fmt(L.following.length)}</b>${I.chev}</button>
       <button class="cell" data-act="ratio"><span>Followers per account you follow</span><b>${L.following.length ? ratio.toFixed(2) : 'n/a'}</b>${I.chev}</button>
@@ -542,6 +626,7 @@ function rowMeta(p) {
   if (seg === 'notback' || seg === 'following') return p.to ? `You followed ${monthSec(p.to)}` : 'Follow date not in export';
   if (seg === 'fans' || seg === 'followers') return p.ti ? `Followed you ${monthSec(p.ti)}` : 'Follow date not in export';
   if (seg === 'mutual') return 'You follow each other';
+  if (pv.custom && pv.custom.why) return whyList(p).slice(1).join(', ') || REL_TEXT[relOf(p)];
   return REL_TEXT[relOf(p)];
 }
 function rowHTML(p, i) {
@@ -634,10 +719,21 @@ const noData = msg => `<div class="empty"><h2>No lists yet</h2><p>${msg}</p><but
 /* ---------- Review ---------- */
 function viewReview() {
   if (!S.L) return `${header('Review')}${noData('Review shows accounts that don\'t follow you back, one at a time.')}`;
-  const q = queueList(), total = S.L.notback.length, left = q.length, done = total - left;
-  const head = header('Review', total ? `${fmt(left)} left of ${fmt(total)} who don't follow you back` : '');
-  const bar = total ? `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${(done / total) * 100}%"></i></div>` : '';
-  if (!total) return `${head}<div class="empty"><h2>Everyone follows you back</h2><p>There's nobody to review in this export.</p></div>`;
+  const rec = S.reviewMode === 'rec';
+  const q = activeQueue(), total = rec ? q.length : S.L.notback.length, left = q.length, done = total - left;
+  const modes = `<div class="switcher mode" role="tablist">
+      <button role="tab" aria-selected="${!rec}" class="${rec ? '' : 'on'}" data-act="review-mode" data-mode="all">One by one</button>
+      <button role="tab" aria-selected="${rec}" class="${rec ? 'on' : ''}" data-act="review-mode" data-mode="rec">Recommended</button></div>`;
+  const head = header('Review', rec ? `${plural(left, 'account', 'accounts')} recommended to unfollow` : total ? `${fmt(left)} left of ${fmt(total)} who don't follow you back` : '') + modes;
+  const bar = rec ? `<button class="recbar" data-act="rec-prefs"><span>${esc(recSummary())}</span><b>Change</b></button>`
+    : total ? `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${(done / total) * 100}%"></i></div>` : '';
+  if (rec && !left) {
+    return `${head}${bar}<div class="empty"><h2>No accounts match</h2>
+      <p>Nobody fits these preferences right now. Loosen one of them to see more.</p>
+      <button class="btn btn-primary" data-act="rec-prefs">Change preferences</button>
+      ${S.undo.length ? `<button class="btn btn-quiet" data-act="undo">Undo last choice</button>` : ''}</div>`;
+  }
+  if (!total) return `${head}<div class="empty"><h2>Everyone follows you back</h2><p>There's nobody to review one by one. Recommended can still look at everyone you follow.</p></div>`;
   if (!left) {
     return `${head}${bar}<div class="empty"><h2>You're through the list</h2>
       <p>To confirm your unfollows in Instagram and pick up new changes, import a fresh export.</p>
@@ -674,7 +770,8 @@ function viewReview() {
         ${avatar(p, 'xl')}
         <h2 class="card-name">@${esc(p.u)}</h2>
         ${confirming ? `<p class="card-q">Did you unfollow this account?</p>`
-        : `<p class="card-meta">${p.to ? `You followed ${esc(dateSec(p.to))}` : 'Follow date not in export'}</p><p class="card-meta rel-text-out">Doesn't follow you back</p>
+        : `<p class="card-meta">${p.to ? `You followed ${esc(dateSec(p.to))}` : 'Follow date not in export'}</p><p class="card-meta rel-text-${p.in ? 'both' : 'out'}">${p.in ? 'Follows you back' : 'Doesn\'t follow you back'}</p>
+           ${rec ? `<ul class="card-why">${whyList(p).slice(1).filter(w => !w.startsWith('You followed')).map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
            ${typeOf(p) ? `<p class="card-guess">Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from the word "${esc(typeOf(p).word)}" in the username</small></p>` : ''}
            <button class="link" data-act="profile" data-u="${esc(p.u)}">Details</button>`}
       </article>
@@ -690,9 +787,11 @@ function viewReview() {
       </div>`}
     <div class="deck-foot">
       <button class="link" data-act="undo" ${S.undo.length ? '' : 'disabled'}>${I.undo}Undo</button>
-      <button class="link" data-act="order">${I.sort}${{ oldest: 'Oldest follows first', newest: 'Newest follows first', plain: 'Personal-looking first' }[S.queue.order] || 'Oldest follows first'}</button>
+      ${rec ? `<button class="link" data-act="rec-all">See all ${fmt(left)}</button>`
+      : `<button class="link" data-act="order">${I.sort}${{ oldest: 'Oldest follows first', newest: 'Newest follows first', plain: 'Personal-looking first' }[S.queue.order] || 'Oldest follows first'}</button>`}
     </div>
-    <p class="foot-link"><button class="link" data-act="topic" data-id="review">How review works</button></p>`;
+    ${rec ? `<p class="fine pad center">Instagram can pause the Unfollow button for a while if you unfollow a lot of accounts quickly. If that happens, stop and carry on later.</p>` : ''}
+    <p class="foot-link"><button class="link" data-act="topic" data-id="${rec ? 'recs' : 'review'}">${rec ? 'How recommendations work' : 'How review works'}</button></p>`;
 }
 
 function donePractice(dir) {
@@ -759,7 +858,7 @@ function viewMore() {
     ${s.photos === 'on' ? `<p class="fine pad" id="photo-status">${esc(photoStatus())}</p>
     ${Photos.status().saved ? `<div class="group"><button class="cell" data-act="photos-clear"><span>Delete saved photos</span></button></div>` : ''}` : ''}
     <p class="fine pad">${I.lock} ${store.persistent ? 'Your lists are stored on this device only.' : 'This browser is blocking storage, so data lasts only until you close the page.'}
-    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.4.</p>`;
+    Mutuals is a personal tool and is not affiliated with Instagram or Meta. Version 1.5.</p>`;
 }
 
 /* ---------- profile sheet ---------- */
@@ -780,7 +879,7 @@ function profileSheet(u) {
     ${kept ? `<div class="labels" role="radiogroup" aria-label="Label">${LABELS.map(l => `<button class="chip${S.tags[u].label === l ? ' on' : ''}" data-act="label" data-u="${esc(u)}" data-label="${l}">${l}</button>`).join('')}</div>` : ''}
     ${rel === 'out' && !kept ? `<button class="btn btn-quiet" data-act="mark" data-u="${esc(u)}" data-type="${mark ? '' : 'unfollowed'}">${mark ? 'Remove the unfollowed mark' : 'I\'ve unfollowed this account'}</button>` : ''}
     ${rel === 'in' ? `<button class="btn btn-quiet" data-act="mark" data-u="${esc(u)}" data-type="${mark ? '' : 'followed'}">${mark ? 'Remove the followed mark' : 'I\'ve followed this account back'}</button>` : ''}
-    <div class="facts">${facts}${fact('Account type', S.tags[u] && S.tags[u].label ? `${esc(S.tags[u].label)}, your label`
+    <div class="facts">${facts}${hasAct() && p.out ? fact('Your likes and comments', p.x ? `${plural(p.x[0], 'like', 'likes')}, ${plural(p.x[1], 'comment', 'comments')}${p.x[2] ? `, ${plural(p.x[2], 'story reaction', 'story reactions')}` : ''}${p.x[3] ? `, ${plural(p.x[3], 'save', 'saves')}` : ''}${p.x[4] ? `<small>Latest ${esc(dateSec(p.x[4]))}</small>` : ''}` : 'None in your export') : ''}${fact('Account type', S.tags[u] && S.tags[u].label ? `${esc(S.tags[u].label)}, your label`
       : typeOf(p) ? `Looks like ${TYPE_LOOKS[typeOf(p).type]}<small>A guess from "${esc(typeOf(p).word)}" in the username</small>` : `No hint in the username<small>Often a personal account</small>`)}${S.snap ? fact('Source', `Export of ${esc(dateMs(S.snap.at))}`) : ''}</div>
     <div class="unavail">${I.info}<p><b>Name, bio, verified badge and mutual followers aren't available.</b> Instagram's export has usernames and dates only. ${S.settings.photos === 'on' ? 'The photo, when one shows, comes from unavatar.io.' : 'Photos are off; you can turn them on under More.'} Mutuals never looks accounts up online, so the account type is a guess from the username and can be wrong. Open the profile to see the rest.</p></div>
     <button class="btn btn-quiet" data-act="copy" data-u="${esc(u)}">Copy username</button>
@@ -849,6 +948,7 @@ async function handleFiles(fileList) {
       <div class="totals"><div><b>${fmt(followers.length)}</b><span>followers</span></div><div><b>${fmt(following.length)}</b><span>following</span></div></div>
       <p>Compare them with the numbers on your Instagram profile. A difference of a few accounts is normal.</p>
       ${undated ? '<p class="fine">Dates couldn\'t be read from this HTML export. Lists still work. Choose JSON next time to get follow dates.</p>' : ''}
+      ${res.actSeen.length ? `<p class="fine">Also found your ${res.actSeen.map(k => ({ likes: 'likes', comments: 'comments', stories: 'story reactions', saved: 'saved posts' }[k])).join(', ')}. Mutuals uses them to recommend who to unfollow.</p>` : ''}
       <button class="btn btn-primary" data-act="import-commit">Looks right</button>
       <button class="btn" data-act="import-low">The numbers are much lower</button>
     </div>`, { locked: true });
@@ -883,6 +983,23 @@ async function commitImport() {
   at = Math.min(Math.max(at, newest), now);
   const snap = { at, importedAt: now, followers: res.followers, following: res.following, pending: res.pending, unfollowed: res.unfollowed };
   const prev = S.snap;
+  if (res.actSeen && res.actSeen.length) {
+    // Count your likes, comments, story reactions and saves per account you follow or who follows you.
+    const known = new Set(res.following.map(p => p[0]).concat(res.followers.map(p => p[0])));
+    const act = {}, totals = {};
+    ['likes', 'comments', 'stories', 'saved'].forEach((kind, i) => {
+      for (const [u, t] of res.act[kind]) {
+        if (!known.has(u)) continue;
+        const a = act[u] || (act[u] = [0, 0, 0, 0, 0]);
+        a[i]++; if (t > a[4]) a[4] = t;
+        totals[kind] = (totals[kind] || 0) + 1;
+      }
+    });
+    Object.assign(snap, { act, actKinds: res.actSeen, actTotals: totals, actAt: at });
+  } else if (prev && prev.act) {
+    // This export has no activity in it: keep what the last one told us.
+    Object.assign(snap, { act: prev.act, actKinds: prev.actKinds, actTotals: prev.actTotals, actAt: prev.actAt });
+  }
   const first = !prev;
   let msg;
   if (prev && at < prev.at - 3600000) {
@@ -922,6 +1039,7 @@ async function commitImport() {
   S.guide.requested = S.guide.downloaded = true;
   S.pv = { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null };
   S.vennSeen = false;
+  S.reviewMode = 'all';
   await save('snap', 'history', 'changes', 'marks', 'queue', 'guide');
   store.askPersist();
   closeSheet();
@@ -1049,6 +1167,27 @@ const A = {
   },
   'hint-done': () => { S.guide.listTip = true; save('guide'); render(); },
   'tip-done': () => { S.guide.reviewTip = true; save('guide'); closeSheet(); },
+  'review-mode': el => {
+    if (el.dataset.mode === 'rec') { haptic(); openRec(); return; }
+    S.reviewMode = 'all'; S.confirmU = null; haptic(); render(true);
+  },
+  'rec-open': () => openRec(),
+  'rec-prefs': () => openSheet(recPrefs(), { tall: true }),
+  'rec-set': el => {
+    S.rec[el.dataset.name] = el.dataset.value; save('rec');
+    const top = $('#sheet-root .sheet-body').scrollTop;
+    openSheet(recPrefs(), { tall: true }); $('#sheet-root .sheet-body').scrollTop = top;
+    if (S.tab === 'review') render();
+  },
+  'rec-skip': el => {
+    const k = el.dataset.type;
+    S.rec.skip = S.rec.skip.includes(k) ? S.rec.skip.filter(x => x !== k) : S.rec.skip.concat(k); save('rec');
+    const top = $('#sheet-root .sheet-body').scrollTop;
+    openSheet(recPrefs(), { tall: true }); $('#sheet-root .sheet-body').scrollTop = top;
+    if (S.tab === 'review') render();
+  },
+  'rec-apply': () => { closeSheet(); S.queue.skipped = []; save('queue'); render(true); },
+  'rec-all': () => showList(null, { title: 'Recommended to unfollow', users: recList().map(p => p.u), keepOrder: true, why: true, empty: 'Nobody fits your recommendation preferences.' }),
   practice: el => donePractice(el.dataset.dir),
   list: el => showList(el.dataset.seg),
   ratio: () => {
@@ -1127,6 +1266,7 @@ const A = {
     await store.clear();
     Object.assign(S, { snap: null, tags: {}, marks: {}, queue: { skipped: [], order: 'oldest' }, history: [], changes: [], undo: [], confirmU: null,
       settings: { theme: 'auto', open: 'app', photos: 'off' }, guide: { installed: false, requested: false, downloaded: false, reviewTip: false, swipeTip: false, listTip: false, open: null },
+      rec: { scope: 'notback', quiet: '12', age: '1', skip: [], auto: 'ask' }, reviewMode: 'all',
       pv: { seg: 'notback', q: '', sort: 'newest', filter: 'review', custom: null, type: null } });
     applyTheme(); build(); closeSheet(); S.tab = 'home'; render(true);
     toast('All data erased.');

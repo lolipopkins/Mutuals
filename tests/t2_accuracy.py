@@ -24,7 +24,7 @@ try:
     check('typical: confirm totals', tot==[len(t['followers']),len(t['following'])], tot)
     pg.click('[data-act=import-commit]'); pg.wait_for_selector('.hero')
     check('typical: dashboard counts', legend(pg)==[len(t['notback']),len(t['mutual']),len(t['fans'])])
-    cells=pg.eval_on_selector_all('.group .cell b','e=>e.map(x=>x.textContent)')
+    cells=[pg.inner_text('.cell[data-seg=followers] b'), pg.inner_text('.cell[data-seg=following] b'), pg.inner_text('.cell[data-act=ratio] b')]
     check('typical: followers/following cells', num(cells[0])==len(t['followers']) and num(cells[1])==len(t['following']), cells)
     check('typical: ratio', cells[2]==f"{len(t['followers'])/len(t['following']):.2f}", cells[2])
     verify_lists(pg,t,'typical')

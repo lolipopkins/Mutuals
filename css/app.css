@@ -326,6 +326,21 @@ button.cell:active { background: var(--fill); }
 .remember span { font-size: 13px; color: var(--ink2); }
 .remember b { font: 800 20px/1.2 var(--round); }
 
+/* recommended unfollows */
+.switcher.mode { margin: 0 0 14px; }
+.recbar { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 16px; padding: 12px 14px; border-radius: 14px; background: var(--surface); font-size: 14px; line-height: 1.35; color: var(--ink2); }
+.recbar span { flex: 1; min-width: 0; }
+.recbar b { flex: none; color: var(--you); font-weight: 650; }
+.card-why { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 2px; font-size: 14.5px; color: var(--ink2); }
+.rel-text-both { color: var(--both); font-weight: 600; }
+.recprefs h3 { font: 700 16px/1.2 var(--round); margin-top: 8px; }
+.optrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.optrow .chip { height: 38px; padding: 0 13px; font-size: 14.5px; }
+.optrow .chip.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.note.inset { margin: 0; background: var(--fill); }
+.remember small { grid-column: 2; font-size: 12.5px; line-height: 1.3; color: var(--ink2); margin-top: 2px; }
+.fine.center { text-align: center; }
+
 /* toast */
 #toast-root { position: fixed; left: 0; right: 0; bottom: calc(var(--tab-h) + var(--sab) + 12px); z-index: 30; display: flex; justify-content: center; padding: 0 14px; pointer-events: none; }
 .toast { pointer-events: auto; max-width: 520px; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; background: var(--ink); color: var(--on-ink); font-size: 15px; line-height: 1.3; box-shadow: 0 8px 28px rgba(0, 0, 0, .25); opacity: 0; transform: translateY(8px); transition: opacity .2s ease, transform .2s ease; }

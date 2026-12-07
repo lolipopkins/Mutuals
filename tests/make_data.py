@@ -28,7 +28,7 @@ def label_values(us, key):
 def html(us, title):
     rows = ''.join(f'<div class="pam _3-95 _2ph- _a6-g uiBoxWhite noborder"><div class="_a6-p"><div><div><a target="_blank" href="https://www.instagram.com/{u}">{u}</a></div><div>Aug 01, 2026 3:06 pm</div></div></div></div>' for u, t in us)
     return f'<html><head><title>{title}</title></head><body><a href="https://www.instagram.com/accounts/login">x</a><main>{rows}</main></body></html>'
-def build(n_mutual, n_notback, n_fans, tag, split=0, shape='new', fmt='json', extra=True, big_noise=False):
+def build(n_mutual, n_notback, n_fans, tag, split=0, shape='new', fmt='json', extra=True, big_noise=False, with_act=False):
     taken = set()
     mutual = uniq(n_mutual, taken); taken |= set(mutual)
     notback = uniq(n_notback, taken); taken |= set(notback)
@@ -52,15 +52,53 @@ def build(n_mutual, n_notback, n_fans, tag, split=0, shape='new', fmt='json', ex
             files[f"{base}blocked_profiles.json"] = json.dumps({"relationships_blocked_users": [{"title": "blocked_guy", "string_list_data": [{"href": "https://www.instagram.com/blocked_guy", "timestamp": NOW}]}]})
     else:
         files[f"{base}followers_1.html"] = html(followers, 'Followers'); files[f"{base}following.html"] = html(following, 'Following')
+    act = {}
+    if with_act:
+        root = base.replace('connections/followers_and_following/', '') + 'your_instagram_activity/'
+        def bump(u, i, t):
+            a = act.setdefault(u, [0, 0, 0, 0, 0]); a[i] += 1; a[4] = max(a[4], t)
+        likes = []
+        def like(u, t, known=True):
+            likes.append({"title": u, "string_list_data": [{"href": "https://www.instagram.com/p/C" + str(len(likes)) + "/", "value": "\ud83d\udc4d", "timestamp": t}]})
+            if known: bump(u, 0, t)
+        for u in mutual[:50]:
+            for k in range(3): like(u, NOW - random.randint(1, 40) * 86400)
+        for u in notback[20:40]:
+            for k in range(2): like(u, NOW - random.randint(700, 900) * 86400)       # liked long ago
+        for u in notback[40:50]: like(u, NOW - random.randint(5, 50) * 86400)          # liked recently
+        for k in range(30): like("stranger_" + str(k), NOW - k * 86400, known=False)   # not someone you follow
+        likes.append({"string_list_data": [{"href": "https://www.instagram.com/p/untitled/", "timestamp": NOW}]})
+        files[root + "likes/liked_posts.json"] = json.dumps({"likes_media_likes": likes})
+        comments = []
+        for u in notback[45:55]:
+            t = NOW - random.randint(10, 90) * 86400; bump(u, 1, t)
+            comments.append({"media_list_data": [], "string_map_data": {"Comment": {"value": "love this"}, "Media Owner": {"value": u}, "Time": {"timestamp": t}}})
+        files[root + "comments/post_comments_1.json"] = json.dumps(comments)
+        reels = []
+        for u in notback[60:62]:
+            t = NOW - random.randint(200, 220) * 86400; bump(u, 1, t)
+            reels.append({"timestamp": t, "label_values": [{"label": "Comment", "value": "wow"}, {"label": "Media owner", "value": u}]})
+        files[root + "comments/reels_comments.json"] = json.dumps({"comments_reels_comments": reels})
+        st = []
+        for u in notback[55:58]:
+            t = NOW - random.randint(230, 250) * 86400; bump(u, 2, t)
+            st.append({"title": u, "string_list_data": [{"timestamp": t}]})
+        files[root + "story_interactions/story_likes.json"] = json.dumps({"story_activities_story_likes": st})
+        sv = []
+        for u in notback[58:60]:
+            t = NOW - random.randint(140, 160) * 86400; bump(u, 3, t)
+            sv.append({"title": u, "string_map_data": {"Saved on": {"href": "https://www.instagram.com/p/s/", "timestamp": t}}})
+        files[root + "saved/saved_posts.json"] = json.dumps({"saved_saved_media": sv})
+        files[root.replace('your_instagram_activity/', '') + "messages/inbox/someone_123/message_1.json"] = json.dumps({"participants": [{"name": "Someone"}], "messages": [{"sender_name": "Someone", "timestamp_ms": 1, "content": "private"}]})
     files[base.replace('connections/followers_and_following/', '') + "personal_information/personal_information/personal_information.json"] = json.dumps({"profile_user": [{"string_map_data": {"Username": {"value": "testuser"}}}]})
     if big_noise: files["media/posts/202601/huge.bin"] = os.urandom(3_000_000)
     with zipfile.ZipFile(f"{out}/{tag}.zip", 'w', zipfile.ZIP_DEFLATED) as z:
         for k, v in files.items(): z.writestr(k, v)
     truth = dict(followers=sorted(u for u, _ in followers), following=sorted(u for u, _ in following), mutual=sorted(mutual), notback=sorted(notback), fans=sorted(fans), pending=sorted(u for u, _ in pending), unfollowed=sorted(u for u, _ in unf),
-                 times={u: t for u, t in following}, ftimes={u: t for u, t in followers})
+                 times={u: t for u, t in following}, ftimes={u: t for u, t in followers}, act=act)
     json.dump(truth, open(f"{out}/{tag}.truth.json", 'w'))
     return files, truth, base
-files, truth, base = build(640, 137, 212, 'typical', big_noise=True)
+files, truth, base = build(640, 137, 212, 'typical', big_noise=True, with_act=True)
 # loose files for the "picked the two JSON files" path
 open(f"{out}/followers_1.json", 'w').write(files[base + 'followers_1.json']); open(f"{out}/following.json", 'w').write(files[base + 'following.json'])
 build(21000, 9000, 14000, 'large', split=10000)
